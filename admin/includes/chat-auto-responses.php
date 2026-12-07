@@ -38,7 +38,7 @@ function chat_auto_change(string $action, array $input): void
         throw new InvalidArgumentException('Invalid action.');
     }
     $pdo = blogs_pdo();
-    $pdo->exec('BEGIN IMMEDIATE');
+    app_db_begin_write($pdo);
     try {
         $rules = chat_auto_rules();
         $index = array_search($id, array_column($rules,'id'), true);
@@ -56,9 +56,9 @@ function chat_auto_change(string $action, array $input): void
         }
         $stmt = $pdo->prepare('INSERT INTO app_settings(setting_key,setting_value,updated_at) VALUES(?,?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=excluded.updated_at');
         $stmt->execute(['chat_auto_responses',json_encode($rules,JSON_THROW_ON_ERROR),time()]);
-        $pdo->exec('COMMIT');
+        app_db_commit_write($pdo);
     } catch (Throwable $e) {
-        $pdo->exec('ROLLBACK');
+        app_db_rollback_write($pdo);
         throw $e;
     }
 }

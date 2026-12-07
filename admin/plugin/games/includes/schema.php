@@ -1,7 +1,14 @@
 <?php
 declare(strict_types=1);
+
+require_once __DIR__ . '/../../../includes/database.php';
+
 function games_schema(PDO $pdo): void
 {
+    if (app_db_is_mysql($pdo)) {
+        app_mysql_schema($pdo, 'games', static fn () => games_mysql_schema($pdo));
+        return;
+    }
     foreach ($pdo->query('PRAGMA database_list')->fetchAll(PDO::FETCH_ASSOC) as $database) {
         if ($database['name'] === 'game_store') {
             $gamePdo = new PDO('sqlite:' . $database['file'], null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
@@ -258,4 +265,108 @@ function games_remove_slug_unique_constraint(PDO $pdo): void
     }
 
     $pdo->exec('PRAGMA foreign_keys = ON');
+}
+
+function games_mysql_schema(PDO $pdo): void
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS game_providers (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        api_id BIGINT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        thumbnail TEXT NOT NULL DEFAULT (''),
+        created_at BIGINT NOT NULL DEFAULT 0,
+        updated_at BIGINT NOT NULL DEFAULT 0,
+        INDEX idx_game_providers_name (name(191)),
+        INDEX idx_game_providers_updated_at (updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
+    foreach (['game_types', 'game_themes'] as $table) {
+        $pdo->exec("CREATE TABLE IF NOT EXISTS $table (
+            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            api_id BIGINT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            created_at BIGINT NOT NULL DEFAULT 0,
+            updated_at BIGINT NOT NULL DEFAULT 0,
+            INDEX idx_{$table}_name (name(191))
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS games (
+        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        api_id BIGINT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        slug VARCHAR(255) NOT NULL,
+        url TEXT NOT NULL DEFAULT (''),
+        thumb TEXT NOT NULL DEFAULT (''),
+        short_description LONGTEXT NOT NULL DEFAULT (''),
+        long_description LONGTEXT NOT NULL DEFAULT (''),
+        provider_id BIGINT DEFAULT NULL,
+        provider TEXT NOT NULL DEFAULT (''),
+        provider_slug VARCHAR(255) NOT NULL DEFAULT '',
+        type_id BIGINT DEFAULT NULL,
+        type TEXT NOT NULL DEFAULT (''),
+        type_slug VARCHAR(255) NOT NULL DEFAULT '',
+        themes LONGTEXT NOT NULL DEFAULT ('[]'),
+        megaways INTEGER NOT NULL DEFAULT 0,
+        bonus_buy INTEGER NOT NULL DEFAULT 0,
+        progressive INTEGER NOT NULL DEFAULT 0,
+        featured INTEGER NOT NULL DEFAULT 0,
+        `release` TEXT NOT NULL DEFAULT (''),
+        reels TEXT NOT NULL DEFAULT (''),
+        rtp DOUBLE DEFAULT NULL,
+        volatility TEXT NOT NULL DEFAULT (''),
+        currencies LONGTEXT NOT NULL DEFAULT ('[]'),
+        languages LONGTEXT NOT NULL DEFAULT ('[]'),
+        land_based INTEGER NOT NULL DEFAULT 0,
+        markets LONGTEXT NOT NULL DEFAULT ('[]'),
+        paylines TEXT NOT NULL DEFAULT (''),
+        max_exposure TEXT NOT NULL DEFAULT (''),
+        min_bet DOUBLE DEFAULT NULL,
+        max_bet DOUBLE DEFAULT NULL,
+        max_win_per_spin DOUBLE DEFAULT NULL,
+        autoplay INTEGER NOT NULL DEFAULT 0,
+        quickspin INTEGER NOT NULL DEFAULT 0,
+        tumbling_reels INTEGER NOT NULL DEFAULT 0,
+        increasing_multipliers INTEGER NOT NULL DEFAULT 0,
+        orientation TEXT NOT NULL DEFAULT (''),
+        restrictions LONGTEXT NOT NULL DEFAULT ('[]'),
+        upcoming INTEGER NOT NULL DEFAULT 0,
+        published INTEGER NOT NULL DEFAULT 0,
+        done_processing INTEGER NOT NULL DEFAULT 0,
+        is_viewable INTEGER NOT NULL DEFAULT 1,
+        rewrite_status VARCHAR(16) NOT NULL DEFAULT 'pending',
+        created_at BIGINT NOT NULL DEFAULT 0,
+        updated_at BIGINT NOT NULL DEFAULT 0,
+        INDEX idx_games_slug (slug),
+        INDEX idx_games_provider_id (provider_id),
+        INDEX idx_games_type_id (type_id),
+        INDEX idx_games_provider_slug (provider_slug),
+        INDEX idx_games_type_slug (type_slug),
+        INDEX idx_games_featured_published (featured, published),
+        INDEX idx_games_published_updated_at (published, updated_at DESC),
+        INDEX idx_games_updated_at (updated_at),
+        FOREIGN KEY (provider_id) REFERENCES game_providers(id) ON DELETE SET NULL,
+        FOREIGN KEY (type_id) REFERENCES game_types(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS game_theme_links (
+        game_id BIGINT NOT NULL,
+        theme_id BIGINT NOT NULL,
+        PRIMARY KEY (game_id, theme_id),
+        INDEX idx_game_theme_links_theme_id (theme_id),
+        FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,
+        FOREIGN KEY (theme_id) REFERENCES game_themes(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS game_players (
+        game_id BIGINT NOT NULL,
+        visitor_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        PRIMARY KEY (game_id, visitor_hash)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS game_module_settings (
+        id INTEGER PRIMARY KEY CHECK(id=1),
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
+    $pdo->exec('INSERT IGNORE INTO game_module_settings(id,enabled) VALUES(1,1)');
+    $pdo->exec("CREATE TABLE IF NOT EXISTS game_provider_settings (
+        provider_key VARCHAR(750) PRIMARY KEY,
+        approved INTEGER NOT NULL DEFAULT 1 CHECK(approved IN (0,1)),
+        updated_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin");
 }

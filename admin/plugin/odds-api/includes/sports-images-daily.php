@@ -42,7 +42,14 @@ function sports_images_daily(array $options = [], ?callable $batch = null, ?call
         }
     };
     try {
-        $checklistFile = $storage.'/sports-images-checklist.json';
+        $checklistName = 'sports-images-checklist';
+        if (app_database_driver() === 'mysql') {
+            $socket = trim(env_value('MYSQL_SOCKET') ?? '');
+            $server = $socket !== '' ? $socket : trim(env_value('MYSQL_HOST') ?? '127.0.0.1') . ':' . (env_value('MYSQL_PORT') ?? '3306');
+            $database = $server . "\0" . trim(env_value('MYSQL_DATABASE') ?? '');
+            $checklistName .= '-mysql-' . substr(hash('sha256', $database), 0, 12);
+        }
+        $checklistFile = $storage . '/' . $checklistName . '.json';
         $completed = [];
         if (is_file($checklistFile)) {
             $saved = json_decode((string)file_get_contents($checklistFile), true);

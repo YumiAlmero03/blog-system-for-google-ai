@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import Any
 from functools import lru_cache
 
+from game_database import GameConnection, GameRow, open_game_database
+
 
 ROOT = Path(__file__).resolve().parents[3]
 LOG_PATH = Path(os.environ.get("APP_STORAGE_DIR") or ROOT / "storage") / "enrich-game-descriptions.log"
@@ -61,7 +63,7 @@ def prevent_game_directory_writes() -> None:
             raise RuntimeError(f"Refusing to use non-directory game path: {root}")
 
 
-def log_error(action: str, error: Exception, game: sqlite3.Row | None = None) -> None:
+def log_error(action: str, error: Exception, game: GameRow | None = None) -> None:
     subject = f" game_id={game['id']} game_name={game['name']!r}" if game is not None else ""
     LOGGER.exception("%s command=%s%s error=%s", action, COMMAND_CONTEXT, subject, error)
 
@@ -111,7 +113,7 @@ def clamp_short_description(value: str, max_length: int = 159) -> str:
     return value[: max_length - 1].rstrip(" \t\n\r.,;:") + "."
 
 
-def game_theme_text(game: sqlite3.Row) -> str:
+def game_theme_text(game: GameRow) -> str:
     try:
         themes = json.loads(game["themes"] or "[]")
     except json.JSONDecodeError:
@@ -121,7 +123,7 @@ def game_theme_text(game: sqlite3.Row) -> str:
     return ", ".join(str(theme) for theme in themes[:5] if str(theme).strip())
 
 
-def game_context(game: sqlite3.Row, rtp: float | None, volatility: str) -> str:
+def game_context(game: GameRow, rtp: float | None, volatility: str) -> str:
     lines = [
         f"Name: {game['name']}",
         f"Provider: {game['provider'] or 'Unknown'}",
@@ -139,7 +141,7 @@ def game_context(game: sqlite3.Row, rtp: float | None, volatility: str) -> str:
     return "\n".join(lines)
 
 
-def fallback_generated_copy(game: sqlite3.Row, rtp: float | None, volatility: str) -> dict[str, str]:
+def fallback_generated_copy(game: GameRow, rtp: float | None, volatility: str) -> dict[str, str]:
     name = (game["name"] or "This game").strip() or "This game"
     provider = (game["provider"] or "the provider").strip() or "the provider"
     game_type = (game["type"] or "slot").strip() or "slot"
@@ -177,7 +179,7 @@ def fallback_generated_copy(game: sqlite3.Row, rtp: float | None, volatility: st
     return {"short_description": short, "long_description": "\n\n".join(paragraphs)}
 
 
-def build_prompt(game: sqlite3.Row, rtp: float | None, volatility: str, reference: str = '') -> str:
+def build_prompt(game: GameRow, rtp: float | None, volatility: str, reference: str = '') -> str:
     return (
         "Return the final answer only as valid JSON.\n"
         "Create original informational casino game copy from the facts below.\n\n"
@@ -428,7 +430,7 @@ def public_eligibility_sql() -> dict[str, str]:
     return json.loads(result.stdout)
 
 
-def select_games(conn: sqlite3.Connection, args: argparse.Namespace, include_done: bool = True, progress: dict[str, int] | None = None) -> list[sqlite3.Row]:
+def select_games(conn: GameConnection, args: argparse.Namespace, include_done: bool = True, progress: dict[str, int] | None = None) -> list[GameRow]:
     where = []
     params: dict[str, Any] = {}
     if getattr(args, 'only_unprocessed', False):
@@ -507,7 +509,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def reset_blogs(conn: sqlite3.Connection) -> int:
+def reset_blogs(conn: GameConnection) -> int:
     try:
         engagements = conn.execute("DELETE FROM blog_engagements").rowcount
         posts = conn.execute("DELETE FROM blog_posts").rowcount
@@ -531,29 +533,25 @@ def reset_tracker() -> None:
         raise
 
 
-def reset_all(conn: sqlite3.Connection) -> None:
-    savepoint = "enrichment_reset"
+def reset_all(conn: GameConnection) -> None:
+    conn.execute("BEGIN")
     try:
-        conn.execute(f"SAVEPOINT {savepoint}")
         engagements = conn.execute("DELETE FROM blog_engagements").rowcount
         posts = conn.execute("DELETE FROM blog_posts").rowcount
         games = conn.execute(
             "UPDATE games SET short_description = '', long_description = '', rewrite_status = 'pending'"
         ).rowcount
-        conn.execute(f"RELEASE SAVEPOINT {savepoint}")
-    except Exception:
-        error = sys.exc_info()[1]
-        conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-        conn.execute(f"RELEASE SAVEPOINT {savepoint}")
-        if isinstance(error, Exception):
-            log_error("reset database records", error)
+        conn.commit()
+    except Exception as error:
+        conn.rollback()
+        log_error("reset database records", error)
         raise
 
     reset_tracker()
     print(f"Reset complete: cleared {posts} blog post(s), {engagements} engagement(s), {games} game description(s), and tracker records.")
 
 
-def set_rewrite_status(conn: sqlite3.Connection, game_id: int, status: str) -> None:
+def set_rewrite_status(conn: GameConnection, game_id: int, status: str) -> None:
     try:
         conn.execute("UPDATE games SET rewrite_status = :status WHERE id = :id", {"status": status, "id": game_id})
         conn.commit()
@@ -562,7 +560,7 @@ def set_rewrite_status(conn: sqlite3.Connection, game_id: int, status: str) -> N
         raise
 
 
-def process_batch(conn: sqlite3.Connection, args: argparse.Namespace, attempt: int = 1) -> tuple[int, int]:
+def process_batch(conn: GameConnection, args: argparse.Namespace, attempt: int = 1) -> tuple[int, int]:
     progress: dict[str, int] = {}
     try:
         games = select_games(conn, args, include_done=attempt == 1, progress=progress)
@@ -711,11 +709,10 @@ def main() -> int:
     if not (args.fallback_only or args.blog_reset or args.tracker_reset or args.reset) and not env_value('OPENROUTER_API_KEY'):
         raise RuntimeError('Set OPENROUTER_API_KEY in the environment or admin/.env to use OpenRouter.')
 
-    conn = sqlite3.connect(runtime['blogs'], timeout=30)
+    conn = open_game_database(runtime)
     try:
-        conn.execute('ATTACH DATABASE ? AS game_store', (runtime['games'],))
-        conn.row_factory = sqlite3.Row
-        ensure_rewrite_status_column(conn)
+        if isinstance(conn, sqlite3.Connection):
+            ensure_rewrite_status_column(conn)
 
         if args.blog_reset:
             reset_blogs(conn)

@@ -234,7 +234,8 @@ try {
     ai_check($status429 === 'HTTP 429', 'HTTP 429 status recorded on index_checks');
     $cooldown = (int) $pdo->query("SELECT next_at FROM indexing_jobs WHERE name='google-indexing-cooldown'")->fetchColumn();
     ai_check($cooldown > time() + 80000, '24h cooldown set after HTTP 429');
-    $pdo->exec("DELETE FROM indexing_jobs WHERE name='google-indexing-cooldown'; DELETE FROM google_indexing_queue");
+    $pdo->exec("DELETE FROM indexing_jobs WHERE name='google-indexing-cooldown'");
+    $pdo->exec('DELETE FROM google_indexing_queue');
 
     // 7. Test read-only GSC browser ledger status (outside webroot vs inside webroot)
     $prop = 'https://example.test/';

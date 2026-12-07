@@ -99,6 +99,10 @@ Returns `{"ok":true,"game":{...}}` using the shared game fields. Detail page, if
 
 `GET /api/blog.php?slug=example-post`: returns `ok`, `blog`, and `faq_schema`; the blog includes `content_html`, writer details, category/tags, URLs, dates, and reading time. Invalid, draft, or future-scheduled content returns 404.
 
+The scheduler can optionally publish newly due scheduled posts to X. Set `X_AUTO_POST_ENABLED=true` and configure the five X OAuth 1.0a credentials in `.env`; each post contains the title and canonical blog URL and is recorded in `storage/x-posts.json` to prevent duplicates. Failed posts are logged and recorded for review.
+
+`POST /api/blog-post.php` requires `Authorization: Bearer <BLOG_POST_API_KEY>` and JSON with `title` plus `content` or `content_html`. Optional fields include `slug`, `status`, `category`, `tags`, author, SEO, excerpt, featured image, and publication dates. It creates or updates by slug and returns `ok` and `blog`; invalid input is 422 and invalid credentials are 401.
+
 `content_html` omits generated formatting newlines between blocks and compacts the bundled stylesheet. Visible Markdown line breaks still use `<br>`; preformatted code and trusted custom-code line breaks are preserved and may still appear as `\n` in JSON. No request or response fields change.
 
 Rendered tables fill the content width and wrap cell text, with horizontal overflow contained in the table wrapper. Demo blocks use a responsive player frame with a non-heading title and internal toolbar (View Game, Play for Real, Fullscreen/Exit fullscreen); fullscreen includes the toolbar. The external game's iframe contents are unchanged. FAQs use native, initially collapsed `details`/`summary` controls; all answers remain in `faq_schema`. The response fields, inputs and public access are unchanged.

@@ -73,6 +73,7 @@ Base URL: your configured site origin. The current source inventory contains 14 
 | `/api/blog-post-list.php` | GET, POST | Public | Published blog list. |
 | `/api/blog-category-list.php` | GET, POST | Public | Blog category hierarchy and counts. |
 | `/api/blog.php` | GET | Public | Published blog detail and rendered content. |
+| `/api/blog-post.php` | POST | Bearer `BLOG_POST_API_KEY` | Create or update a blog post from JSON; upserts by slug and resolves categories/tags. |
 | `/api/blog-public-token.php` | GET, POST | Public | Short-lived public blog JWT. |
 | `/api/blog-engagement.php` | POST | Public | Record a view, like, or dislike. |
 | `/api/playnow-click.php` | POST | Public | Record a Play Now click. |

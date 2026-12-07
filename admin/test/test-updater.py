@@ -1,6 +1,7 @@
 """Isolated update install: preserve frontend/runtime data and web permissions."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -115,6 +116,10 @@ class UpdaterTests(unittest.TestCase):
             for name in ('updater.py', 'site-update.zip'):
                 shutil.copyfile(output / name, site / name)
             command = ['python3', str(site / 'updater.py')]
+            mysql = subprocess.run(command, env=os.environ | {'DB_TYPE': 'mysql'}, capture_output=True, text=True)
+            self.assertNotEqual(mysql.returncode, 0)
+            self.assertIn('This updater requires SQLite', mysql.stderr)
+            self.assertFalse((workspace / '.site-update-backups').exists())
             subprocess.run(command + ['--check'], check=True, capture_output=True, text=True)
             self.assertTrue((site / 'api/obsolete.php').exists())
             self.assertEqual((site / 'admin/includes/blog-storage.php').stat().st_mode & 0o777, 0o600)

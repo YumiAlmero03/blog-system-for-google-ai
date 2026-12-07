@@ -7,6 +7,8 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 
+require_once __DIR__ . '/../includes/database.php';
+
 function gsc_browser_export_origin(string $url): ?string
 {
     $parts = parse_url($url);
@@ -78,13 +80,6 @@ function gsc_browser_export_open(string $path): PDO
     return $pdo;
 }
 
-function gsc_browser_export_has_table(PDO $pdo, string $name): bool
-{
-    $stmt = $pdo->prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?");
-    $stmt->execute([$name]);
-    return $stmt->fetchColumn() !== false;
-}
-
 function gsc_browser_export_type(string $url): string
 {
     $path = parse_url($url, PHP_URL_PATH) ?: '/';
@@ -106,7 +101,7 @@ function gsc_browser_export_slugs(PDO $pdo, string $type, int $now): array
     } else {
         // These files declare pure SQL helpers only; no storage bootstrap or migrations execute.
         require_once __DIR__ . '/../plugin/games/includes/game-visibility.php';
-        $stmt = $pdo->query('SELECT DISTINCT slug FROM games WHERE ' . game_public_eligibility_sql());
+        $stmt = $pdo->query('SELECT DISTINCT slug FROM games WHERE ' . game_public_eligibility_sql('games', $pdo));
     }
     return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
 }
@@ -151,7 +146,7 @@ function gsc_browser_export_ledger(?string $file): array
 }
 
 /** Returns strings only; diagnostic messages contain no Google configuration or credentials. */
-function gsc_browser_export_queue(string $db, string $site, string $type = 'all', int $limit = 1000, ?callable $warn = null, ?string $ledger = null): array
+function gsc_browser_export_queue(?string $db, string $site, string $type = 'all', int $limit = 1000, ?callable $warn = null, ?string $ledger = null): array
 {
     $site = gsc_browser_export_site($site);
     if (!in_array($type, ['all', 'blog', 'game', 'page'], true) || $limit < 1 || $limit > 10000) {
@@ -159,8 +154,18 @@ function gsc_browser_export_queue(string $db, string $site, string $type = 'all'
     }
     $warn ??= static function (string $message): void { fwrite(STDERR, $message . "\n"); };
     $recorded = gsc_browser_export_ledger($ledger);
-    $pdo = gsc_browser_export_open($db);
-    if (!gsc_browser_export_has_table($pdo, 'index_checks')) {
+    if ($db === null && app_database_driver() === 'mysql') {
+        $pdo = app_mysql_pdo();
+        $pdo->exec('SET SESSION TRANSACTION READ ONLY');
+        $pdo->beginTransaction();
+    } else {
+        if ($db === null) {
+            require_once __DIR__ . '/../includes/blog-storage.php';
+            $db = blogs_db_path();
+        }
+        $pdo = gsc_browser_export_open($db);
+    }
+    if (!app_db_has_table($pdo, 'index_checks')) {
         throw new RuntimeException('The database has no index_checks table. Run the existing Index Checker on the live site first.');
     }
     $rows = $pdo->query("SELECT id,url,last_checked_at,created_at FROM index_checks
@@ -198,7 +203,7 @@ function gsc_browser_export_queue(string $db, string $site, string $type = 'all'
     $sets = [];
     $now = time();
     if (in_array('blog', $types, true)) {
-        if (gsc_browser_export_has_table($pdo, 'blog_posts')) {
+        if (app_db_has_table($pdo, 'blog_posts')) {
             $sets['blog'] = gsc_browser_export_slugs($pdo, 'blog', $now);
         } else {
             $sets['blog'] = [];
@@ -207,12 +212,14 @@ function gsc_browser_export_queue(string $db, string $site, string $type = 'all'
     }
     if (in_array('game', $types, true)) {
         $gamePdo = $pdo;
-        $gameFile = dirname((string) realpath($db)) . '/games.sqlite';
         try {
-            if (!gsc_browser_export_has_table($gamePdo, 'games') && is_file($gameFile)) {
-                $gamePdo = gsc_browser_export_open($gameFile);
+            if ($db !== null && !app_db_has_table($pdo, 'games')) {
+                $gameFile = dirname((string) realpath($db)) . '/games.sqlite';
+                if (is_file($gameFile)) {
+                    $gamePdo = gsc_browser_export_open($gameFile);
+                }
             }
-            if (!gsc_browser_export_has_table($gamePdo, 'games')) {
+            if (!app_db_has_table($gamePdo, 'games')) {
                 throw new RuntimeException('Game catalogue is unavailable.');
             }
             $sets['game'] = gsc_browser_export_slugs($gamePdo, 'game', $now);
@@ -243,6 +250,9 @@ function gsc_browser_export_queue(string $db, string $site, string $type = 'all'
             break;
         }
     }
+    if ($pdo->inTransaction()) {
+        $pdo->commit();
+    }
     return ['version' => 1, 'site' => $site, 'urls' => array_keys($urls)];
 }
 
@@ -252,7 +262,7 @@ function gsc_browser_export_main(array $argv): int
         $options = [];
         for ($i = 1; $i < count($argv); $i++) {
             if ($argv[$i] === '--help') {
-                fwrite(STDOUT, "Usage: php export-gsc-browser-queue.php --db /absolute/path/blogs.sqlite --site https://example.com [--type all|blog|game|page] [--limit 1000] [--ledger /private/ledger.json]\n");
+                fwrite(STDOUT, "Usage: php export-gsc-browser-queue.php --site https://example.com [--db /absolute/path/blogs.sqlite] [--type all|blog|game|page] [--limit 1000] [--ledger /private/ledger.json]\n");
                 return 0;
             }
             $pair = explode('=', $argv[$i], 2);
@@ -265,14 +275,14 @@ function gsc_browser_export_main(array $argv): int
             }
             $options[$pair[0]] = $value;
         }
-        if (!isset($options['--db'], $options['--site'])) {
-            throw new InvalidArgumentException('Both --db /absolute/path/blogs.sqlite and --site https://example.com are required.');
+        if (!isset($options['--site'])) {
+            throw new InvalidArgumentException('--site https://example.com is required.');
         }
         $limit = $options['--limit'] ?? '1000';
         if (!ctype_digit($limit) || strlen($limit) > 5 || (int) $limit < 1 || (int) $limit > 10000) {
             throw new InvalidArgumentException('--limit must be an integer between 1 and 10000.');
         }
-        $result = gsc_browser_export_queue($options['--db'], $options['--site'], $options['--type'] ?? 'all', (int) $limit, null, $options['--ledger'] ?? null);
+        $result = gsc_browser_export_queue($options['--db'] ?? null, $options['--site'], $options['--type'] ?? 'all', (int) $limit, null, $options['--ledger'] ?? null);
         fwrite(STDOUT, json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . "\n");
         return 0;
     } catch (Throwable $error) {

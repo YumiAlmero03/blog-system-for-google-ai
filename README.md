@@ -22,6 +22,7 @@ This index lives at `admin/README.md`. Start here when looking for project docum
 
 ## Deployment
 
+- [Database configuration](/admin/ARCHITECTURE.md#database-configuration) — Default SQLite setup and optional MySQL settings.
 - [Update guide](/admin/UPDATE.md) — Two-file updates, game database migration, backups, and daily game cron setup.
 
 ## SEO

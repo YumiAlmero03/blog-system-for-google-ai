@@ -15,8 +15,10 @@ Regression tests are in [`../test`](../test/README.md).
 - PHP CLI for `.php` scripts.
 - Node.js for `.cjs` scripts.
 - Python 3 for `enrich-game-descriptions.py`.
-- SQLite support in PHP/Python for scripts that read or update `admin/storage/blogs.sqlite`.
+- PHP with the PDO driver for the configured SQLite or MySQL database. See [database configuration](/admin/ARCHITECTURE.md#database-configuration).
 - A configured `.env` file when scripts need app settings or API credentials.
+
+The Python game importer, enrichment script, and daily enrichment job use the configured database. In MySQL mode, keep a `php` executable with `pdo_mysql` on the job's PATH.
 
 ## Safety Notes
 
@@ -25,7 +27,7 @@ Some scripts modify files or database records:
 - `sync-static-routes.php`, `sync-blog-routes.php`, `sync-game-routes.php`, and `build-static-routes.sh` write route `index.html` files.
 - `apply-noindex.cjs` rewrites robots meta tags in `.html` and `.php` files.
 - `minify-assets.cjs` rewrites minified CSS/JS assets.
-- `import-slotslaunch-*.php` update game/provider tables in `admin/storage/blogs.sqlite`.
+- `import-slotslaunch-*.php` update game and provider tables in the configured database.
 - `enrich-game-descriptions.*` update game descriptions, RTP, and volatility unless `--dry-run` is used.
 
 Use `--dry-run` when available before running data imports or enrichment on production data.
@@ -119,7 +121,7 @@ Create static `index.html` route files from the root `index.html` app shell.
 php admin/scripts/sync-static-routes.php
 ```
 
-It writes fixed routes like `app`, `blog`, `blogs`, `contact`, `invite`, `payments`, `support`, and `vip`. If `admin/storage/blogs.sqlite` exists, it also writes published game and blog routes.
+It writes fixed routes like `app`, `blog`, `blogs`, `contact`, `invite`, `payments`, `support`, and `vip`. With MySQL configured or the SQLite blog database present, it also writes public game and blog routes.
 
 ### `sync-blog-routes.php` and `sync-game-routes.php`
 

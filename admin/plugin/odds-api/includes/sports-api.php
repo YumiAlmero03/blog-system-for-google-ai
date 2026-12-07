@@ -9,11 +9,44 @@ function sports_api_pdo(): PDO
     static $ready = false;
     $pdo = odds_api_iframe_pdo();
     if ($ready) return $pdo;
-    $pdo->exec('BEGIN IMMEDIATE');
+    if (app_db_is_mysql($pdo)) {
+        app_mysql_schema($pdo, 'sports-api', static fn() => sports_api_install($pdo));
+    } else {
+        sports_api_install($pdo);
+    }
+    $ready = true;
+    return $pdo;
+}
+
+function sports_api_install(PDO $pdo): void
+{
+    $mysql = app_db_is_mysql($pdo);
+    $writing = false;
     try {
-        $columns = array_column($pdo->query('PRAGMA table_info(iframes)')->fetchAll(), 'name');
-        foreach (['api_url'=>"TEXT NOT NULL DEFAULT ''", 'sport'=>"TEXT NOT NULL DEFAULT ''", 'enabled'=>'INTEGER NOT NULL DEFAULT 0', 'root_path'=>"TEXT NOT NULL DEFAULT '$'", 'columns_per_row'=>'INTEGER NOT NULL DEFAULT 1', 'layout_config'=>"TEXT NOT NULL DEFAULT ''", 'catalog_url'=>"TEXT NOT NULL DEFAULT ''", 'item_limit'=>'INTEGER NOT NULL DEFAULT 0', 'bookmakers'=>"TEXT NOT NULL DEFAULT ''"] as $name=>$definition) {
+        if (!$mysql) {
+            app_db_begin_write($pdo);
+            $writing = true;
+        }
+        $columns = app_db_columns($pdo, 'iframes');
+        $additions = [
+            'api_url' => "TEXT NOT NULL DEFAULT ('')",
+            'sport' => "TEXT NOT NULL DEFAULT ('')",
+            'enabled' => 'INTEGER NOT NULL DEFAULT 0',
+            'root_path' => "TEXT NOT NULL DEFAULT ('$')",
+            'columns_per_row' => 'INTEGER NOT NULL DEFAULT 1',
+            'layout_config' => "LONGTEXT NOT NULL DEFAULT ('')",
+            'catalog_url' => "TEXT NOT NULL DEFAULT ('')",
+            'item_limit' => 'BIGINT NOT NULL DEFAULT 0',
+            'bookmakers' => "TEXT NOT NULL DEFAULT ('')",
+        ];
+        foreach ($additions as $name => $definition) {
             if (!in_array($name, $columns, true)) $pdo->exec('ALTER TABLE iframes ADD COLUMN ' . $name . ' ' . $definition);
+        }
+        $pdo->exec('CREATE TABLE IF NOT EXISTS sport_api_cache (cache_key VARCHAR(64) PRIMARY KEY, payload LONGTEXT NOT NULL, fetched_at BIGINT NOT NULL, expires_at BIGINT NOT NULL)');
+        if ($mysql) {
+            // MySQL schema changes commit implicitly. Backfill saved layouts after DDL.
+            app_db_begin_write($pdo);
+            $writing = true;
         }
         $pdo->exec("UPDATE iframes SET sport='basketball_nba' WHERE id=1 AND (sport='' OR sport IS NULL)");
         $global = odds_api_pdo()->query('SELECT enabled FROM settings WHERE id=1')->fetchColumn();
@@ -42,11 +75,11 @@ function sports_api_pdo(): PDO
                 json_encode($nodes, JSON_THROW_ON_ERROR),'basketball_nba',$row['id'],
             ]);
         }
-        $pdo->exec('CREATE TABLE IF NOT EXISTS sport_api_cache (cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)');
-        $pdo->exec('COMMIT');
-    } catch (Throwable $e) { $pdo->exec('ROLLBACK'); throw $e; }
-    $ready = true;
-    return $pdo;
+        app_db_commit_write($pdo);
+    } catch (Throwable $e) {
+        if ($writing) app_db_rollback_write($pdo);
+        throw $e;
+    }
 }
 
 function sports_api_get(int $id): array

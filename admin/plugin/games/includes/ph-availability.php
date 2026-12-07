@@ -104,7 +104,7 @@ function games_ph_recheck(PDO $pdo, int $afterId = 0, ?int $maxId = null, ?int $
     try {
         $update = $pdo->prepare('UPDATE games SET restrictions=?,published=?,updated_at=? WHERE id=? AND (restrictions<>? OR published<>?)');
         // Use the same exact PH/PHILIPPINES rules as public listings.
-        $phAllowed = $pdo->prepare('SELECT ' . games_ph_allowed_sql('restrictions') . ' FROM (SELECT ? AS restrictions)');
+        $phAllowed = $pdo->prepare('SELECT ' . games_ph_allowed_sql('restrictions', $pdo) . ' FROM (SELECT ? AS restrictions) AS candidate');
         foreach ($updates as $apiId=>$values) {
             $old = $byApiId[$apiId];
             $phAllowed->execute([$values['restrictions']]);

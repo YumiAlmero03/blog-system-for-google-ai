@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/../../../includes/env.php';
+require_once __DIR__ . '/../../../includes/database.php';
 require_once __DIR__ . '/../livescore/includes/storage.php';
 
 function odds_api_fields(): array
@@ -32,11 +32,22 @@ function odds_api_pdo(): PDO
     if ($pdo instanceof PDO) return $pdo;
     $dir = odds_api_directory();
     if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) throw new RuntimeException('Odds storage unavailable.');
-    $path = $dir . '/odds-api.sqlite';
-    $pdo = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
-    @chmod($path, 0600);
-    $pdo->exec('PRAGMA busy_timeout=5000');
-    $pdo->exec("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, api_key TEXT NOT NULL DEFAULT '', regions TEXT NOT NULL DEFAULT 'us', markets TEXT NOT NULL DEFAULT 'h2h', bookmakers TEXT NOT NULL DEFAULT '')");
+    if (app_database_driver() === 'mysql') {
+        $connection = app_mysql_pdo();
+        app_mysql_schema($connection, 'odds-api', static fn() => odds_api_install($connection));
+    } else {
+        $path = $dir . '/odds-api.sqlite';
+        $connection = new PDO('sqlite:' . $path, null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+        @chmod($path, 0600);
+        $connection->exec('PRAGMA busy_timeout=5000');
+        odds_api_install($connection);
+    }
+    return $pdo = $connection;
+}
+
+function odds_api_install(PDO $pdo): void
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0, api_key VARCHAR(256) NOT NULL DEFAULT '', regions VARCHAR(1000) NOT NULL DEFAULT 'us', markets VARCHAR(1000) NOT NULL DEFAULT 'h2h', bookmakers VARCHAR(1000) NOT NULL DEFAULT '')");
     $pdo->exec('INSERT OR IGNORE INTO settings(id) VALUES(1)');
     $pdo->exec("CREATE TABLE IF NOT EXISTS iframe_settings (id INTEGER PRIMARY KEY CHECK(id=1), title TEXT NOT NULL, markets TEXT NOT NULL, event_fields TEXT NOT NULL, outcome_fields TEXT NOT NULL)");
     $fields = odds_api_fields();
@@ -44,8 +55,7 @@ function odds_api_pdo(): PDO
     $pdo->prepare('INSERT OR IGNORE INTO iframe_settings(id,title,markets,event_fields,outcome_fields) SELECT 1,?,markets,?,? FROM settings WHERE id=1')->execute([
         'Sports Odds', json_encode(array_keys($fields['event_fields'])), json_encode(array_keys($fields['outcome_fields'])),
     ]);
-    $pdo->exec('CREATE TABLE IF NOT EXISTS cache (cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)');
-    return $pdo;
+    $pdo->exec('CREATE TABLE IF NOT EXISTS cache (cache_key VARCHAR(64) PRIMARY KEY, payload LONGTEXT NOT NULL, fetched_at BIGINT NOT NULL, expires_at BIGINT NOT NULL)');
 }
 
 function odds_api_config(int $iframeId = 1): array
@@ -61,7 +71,19 @@ function odds_api_iframe_pdo(): PDO
     static $ready = false;
     $pdo = sports_livescore_pdo();
     if ($ready) return $pdo;
-    $pdo->exec('CREATE TABLE IF NOT EXISTS iframes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, markets TEXT NOT NULL, blocks TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)');
+    if (app_db_is_mysql($pdo)) {
+        app_mysql_schema($pdo, 'odds-iframes', static fn() => odds_api_install_iframes($pdo));
+    } else {
+        odds_api_install_iframes($pdo);
+    }
+    $ready = true;
+    return $pdo;
+}
+
+function odds_api_install_iframes(PDO $pdo): void
+{
+    $id = app_db_is_mysql($pdo) ? 'BIGINT PRIMARY KEY AUTO_INCREMENT' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    $pdo->exec("CREATE TABLE IF NOT EXISTS iframes (id $id, title TEXT NOT NULL, markets TEXT NOT NULL, blocks TEXT NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)");
     // Import the existing embed once; /odds-api/ continues to use iframe 1.
     if (!$pdo->query('SELECT 1 FROM iframes WHERE id=1')->fetchColumn()) {
         $old = odds_api_pdo()->query('SELECT * FROM iframe_settings WHERE id=1')->fetch();
@@ -74,8 +96,6 @@ function odds_api_iframe_pdo(): PDO
         }
         $pdo->prepare('INSERT OR IGNORE INTO iframes(id,title,markets,blocks,created_at,updated_at) VALUES(1,?,?,?,?,?)')->execute([$old['title'],$old['markets'],json_encode($blocks, JSON_THROW_ON_ERROR),time(),time()]);
     }
-    $ready = true;
-    return $pdo;
 }
 
 function odds_api_layout(array $row): array

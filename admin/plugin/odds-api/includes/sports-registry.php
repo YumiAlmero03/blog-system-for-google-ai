@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../../../includes/env.php';
+require_once __DIR__ . '/../../../includes/database.php';
 require_once __DIR__ . '/../../../includes/blog-storage.php';
 require_once __DIR__ . '/../../../includes/image-validation.php';
 
@@ -21,75 +21,88 @@ function sports_registry_pdo(): PDO
         return $pdo;
     }
 
-    $path = sports_registry_db_path();
-    $pdo = new PDO('sqlite:' . $path, null, null, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    ]);
-    @chmod($path, 0600);
-    $pdo->exec('PRAGMA busy_timeout=5000');
-    $pdo->exec('PRAGMA foreign_keys=ON');
+    if (app_database_driver() === 'mysql') {
+        $connection = app_mysql_pdo();
+        $connection->exec('SET SESSION group_concat_max_len = @@max_allowed_packet');
+        app_mysql_schema($connection, 'sports-registry', static fn() => sports_registry_install($connection));
+    } else {
+        $path = sports_registry_db_path();
+        $connection = new PDO('sqlite:' . $path, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        @chmod($path, 0600);
+        $connection->exec('PRAGMA busy_timeout=5000');
+        $connection->exec('PRAGMA foreign_keys=ON');
+        sports_registry_install($connection);
+    }
+    return $pdo = $connection;
+}
 
-    // 1. Primary Sports Categories table
-    $pdo->exec("
+function sports_registry_install(PDO $pdo): void
+{
+    $id = app_db_is_mysql($pdo) ? 'BIGINT PRIMARY KEY AUTO_INCREMENT' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    $schema = "
         CREATE TABLE IF NOT EXISTS sports_categories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id $id,
             name TEXT NOT NULL,
-            slug TEXT NOT NULL UNIQUE,
-            image_key TEXT NOT NULL UNIQUE,
-            image_path TEXT NOT NULL DEFAULT '',
+            slug VARCHAR(350) NOT NULL UNIQUE,
+            image_key VARCHAR(350) NOT NULL UNIQUE,
+            image_path TEXT NOT NULL DEFAULT (''),
             enabled INTEGER NOT NULL DEFAULT 1,
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_sports_cat_slug ON sports_categories(slug);
         CREATE INDEX IF NOT EXISTS idx_sports_cat_image_key ON sports_categories(image_key);
 
         CREATE TABLE IF NOT EXISTS sport_settings (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL DEFAULT '',
-            updated_at INTEGER NOT NULL
+            `key` VARCHAR(191) PRIMARY KEY,
+            value TEXT NOT NULL DEFAULT (''),
+            updated_at BIGINT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS tournaments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sports_category_id INTEGER NOT NULL REFERENCES sports_categories(id) ON DELETE CASCADE,
-            odds_sport_key TEXT NOT NULL UNIQUE,
+            id $id,
+            sports_category_id BIGINT NOT NULL,
+            odds_sport_key VARCHAR(350) NOT NULL UNIQUE,
             title TEXT NOT NULL,
-            source_title TEXT NOT NULL DEFAULT '',
-            custom_title TEXT NOT NULL DEFAULT '',
-            description TEXT NOT NULL DEFAULT '',
+            source_title TEXT NOT NULL DEFAULT (''),
+            custom_title TEXT NOT NULL DEFAULT (''),
+            description TEXT NOT NULL DEFAULT (''),
             active INTEGER NOT NULL DEFAULT 1,
             has_outrights INTEGER NOT NULL DEFAULT 0,
             enabled INTEGER NOT NULL DEFAULT 1,
             sort_order INTEGER NOT NULL DEFAULT 0,
-            last_sync_at INTEGER NOT NULL DEFAULT 0,
-            last_sync_status TEXT NOT NULL DEFAULT '',
-            last_sync_message TEXT NOT NULL DEFAULT '',
-            enrich_api_url TEXT NOT NULL DEFAULT '',
-            api_config TEXT NOT NULL DEFAULT '{}',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            last_sync_at BIGINT NOT NULL DEFAULT 0,
+            last_sync_status TEXT NOT NULL DEFAULT (''),
+            last_sync_message TEXT NOT NULL DEFAULT (''),
+            enrich_api_url TEXT NOT NULL DEFAULT (''),
+            api_config LONGTEXT NOT NULL DEFAULT ('{}'),
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL,
+            FOREIGN KEY (sports_category_id) REFERENCES sports_categories(id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_tournaments_cat ON tournaments(sports_category_id);
         CREATE INDEX IF NOT EXISTS idx_tournaments_odds_sport_key ON tournaments(odds_sport_key);
 
         CREATE TABLE IF NOT EXISTS participants (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            odds_sport_key TEXT NOT NULL DEFAULT '',
-            sports_category_id INTEGER NOT NULL REFERENCES sports_categories(id) ON DELETE CASCADE,
-            participant_id TEXT NOT NULL DEFAULT '',
-            name TEXT NOT NULL,
-            slug TEXT NOT NULL,
-            image_key TEXT NOT NULL,
-            image_path TEXT NOT NULL DEFAULT '',
-            image_source TEXT NOT NULL DEFAULT 'odds_api',
+            id $id,
+            odds_sport_key VARCHAR(350) NOT NULL DEFAULT '',
+            sports_category_id BIGINT NOT NULL,
+            participant_id VARCHAR(350) NOT NULL DEFAULT '',
+            name VARCHAR(350) NOT NULL,
+            slug VARCHAR(350) NOT NULL,
+            image_key VARCHAR(350) NOT NULL,
+            image_path TEXT NOT NULL DEFAULT (''),
+            image_source TEXT NOT NULL DEFAULT ('odds_api'),
             image_failure INTEGER NOT NULL DEFAULT 0,
             enabled INTEGER NOT NULL DEFAULT 1,
-            api_data TEXT NOT NULL DEFAULT '{}',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL,
-            UNIQUE(sports_category_id, participant_id, name)
+            api_data LONGTEXT NOT NULL DEFAULT ('{}'),
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL,
+            UNIQUE(sports_category_id, participant_id, name),
+            FOREIGN KEY (sports_category_id) REFERENCES sports_categories(id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_participants_cat ON participants(sports_category_id);
         CREATE INDEX IF NOT EXISTS idx_participants_odds_sport_key ON participants(odds_sport_key);
@@ -99,101 +112,100 @@ function sports_registry_pdo(): PDO
         CREATE INDEX IF NOT EXISTS idx_participants_image_key ON participants(image_key);
 
         CREATE TABLE IF NOT EXISTS participant_tournaments (
-            participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
-            tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
-            created_at INTEGER NOT NULL,
-            PRIMARY KEY (participant_id, tournament_id)
+            participant_id BIGINT NOT NULL,
+            tournament_id BIGINT NOT NULL,
+            created_at BIGINT NOT NULL,
+            PRIMARY KEY (participant_id, tournament_id),
+            FOREIGN KEY (participant_id) REFERENCES participants(id) ON DELETE CASCADE,
+            FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
         );
 
-        -- Legacy tables preserved/mirrored for backward compatibility
         CREATE TABLE IF NOT EXISTS sports (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id $id,
             name TEXT NOT NULL,
-            slug TEXT NOT NULL UNIQUE,
-            image_key TEXT NOT NULL UNIQUE,
-            image_path TEXT NOT NULL DEFAULT '',
-            api_sport_id TEXT NOT NULL DEFAULT '',
-            api_base_url TEXT NOT NULL DEFAULT '',
+            slug VARCHAR(350) NOT NULL UNIQUE,
+            image_key VARCHAR(350) NOT NULL UNIQUE,
+            image_path TEXT NOT NULL DEFAULT (''),
+            api_sport_id TEXT NOT NULL DEFAULT (''),
+            api_base_url TEXT NOT NULL DEFAULT (''),
             enabled INTEGER NOT NULL DEFAULT 1,
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_sports_slug ON sports(slug);
         CREATE INDEX IF NOT EXISTS idx_sports_image_key ON sports(image_key);
 
         CREATE TABLE IF NOT EXISTS competitions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sport_id INTEGER NOT NULL REFERENCES sports(id) ON DELETE CASCADE,
+            id $id,
+            sport_id BIGINT NOT NULL,
             name TEXT NOT NULL,
             api_league_id TEXT NOT NULL,
-            season TEXT NOT NULL DEFAULT '',
-            country TEXT NOT NULL DEFAULT '',
+            season TEXT NOT NULL DEFAULT (''),
+            country TEXT NOT NULL DEFAULT (''),
             enabled INTEGER NOT NULL DEFAULT 1,
-            api_config TEXT NOT NULL DEFAULT '{}',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            api_config LONGTEXT NOT NULL DEFAULT ('{}'),
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL,
+            FOREIGN KEY (sport_id) REFERENCES sports(id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS teams (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sport_id INTEGER NOT NULL REFERENCES sports(id) ON DELETE CASCADE,
-            api_team_id TEXT NOT NULL,
+            id $id,
+            sport_id BIGINT NOT NULL,
+            api_team_id VARCHAR(350) NOT NULL,
             name TEXT NOT NULL,
             slug TEXT NOT NULL,
-            code TEXT NOT NULL DEFAULT '',
-            country TEXT NOT NULL DEFAULT '',
+            code TEXT NOT NULL DEFAULT (''),
+            country TEXT NOT NULL DEFAULT (''),
             image_key TEXT NOT NULL,
-            image_path TEXT NOT NULL DEFAULT '',
-            source_image_url TEXT NOT NULL DEFAULT '',
-            image_source TEXT NOT NULL DEFAULT 'api',
+            image_path TEXT NOT NULL DEFAULT (''),
+            source_image_url TEXT NOT NULL DEFAULT (''),
+            image_source TEXT NOT NULL DEFAULT ('api'),
             image_failure INTEGER NOT NULL DEFAULT 0,
             enabled INTEGER NOT NULL DEFAULT 1,
-            api_data TEXT NOT NULL DEFAULT '{}',
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL,
-            UNIQUE(sport_id, api_team_id)
+            api_data LONGTEXT NOT NULL DEFAULT ('{}'),
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL,
+            UNIQUE(sport_id, api_team_id),
+            FOREIGN KEY (sport_id) REFERENCES sports(id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS team_competitions (
-            team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
-            competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
-            PRIMARY KEY (team_id, competition_id)
-        );
-    ");
+            team_id BIGINT NOT NULL,
+            competition_id BIGINT NOT NULL,
+            PRIMARY KEY (team_id, competition_id),
+            FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+            FOREIGN KEY (competition_id) REFERENCES competitions(id) ON DELETE CASCADE
+        )";
+    foreach (explode(';', $schema) as $statement) {
+        $pdo->exec(trim($statement));
+    }
 
-    // Dynamic schema migration for existing tournaments table
-    try {
-        $cols = $pdo->query('PRAGMA table_info(tournaments)')->fetchAll(PDO::FETCH_COLUMN, 1);
-        if (!in_array('source_title', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN source_title TEXT NOT NULL DEFAULT ''");
+    $columns = app_db_columns($pdo, 'tournaments');
+    $additions = [
+        'source_title' => "TEXT NOT NULL DEFAULT ('')",
+        'custom_title' => "TEXT NOT NULL DEFAULT ('')",
+        'sort_order' => 'INTEGER NOT NULL DEFAULT 0',
+        'last_sync_at' => 'BIGINT NOT NULL DEFAULT 0',
+        'last_sync_status' => "TEXT NOT NULL DEFAULT ('')",
+        'last_sync_message' => "TEXT NOT NULL DEFAULT ('')",
+        'enrich_api_url' => "TEXT NOT NULL DEFAULT ('')",
+    ];
+    foreach ($additions as $name => $definition) {
+        if (in_array($name, $columns, true)) continue;
+        try {
+            $pdo->exec('ALTER TABLE tournaments ADD COLUMN ' . $name . ' ' . $definition);
+        } catch (PDOException $e) {
+            if (!in_array($name, app_db_columns($pdo, 'tournaments'), true)) throw $e;
         }
-        if (!in_array('custom_title', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN custom_title TEXT NOT NULL DEFAULT ''");
-        }
-        if (!in_array('sort_order', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0");
-        }
-        if (!in_array('last_sync_at', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN last_sync_at INTEGER NOT NULL DEFAULT 0");
-        }
-        if (!in_array('last_sync_status', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN last_sync_status TEXT NOT NULL DEFAULT ''");
-        }
-        if (!in_array('last_sync_message', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN last_sync_message TEXT NOT NULL DEFAULT ''");
-        }
-        if (!in_array('enrich_api_url', $cols, true)) {
-            $pdo->exec("ALTER TABLE tournaments ADD COLUMN enrich_api_url TEXT NOT NULL DEFAULT ''");
-        }
-    } catch (Throwable) {}
+    }
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS sports_image_assets (
-        entity_type TEXT NOT NULL, entity_id INTEGER NOT NULL, name TEXT NOT NULL,
-        status TEXT NOT NULL, image_path TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '',
-        metadata TEXT NOT NULL DEFAULT '{}', message TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL,
+        entity_type VARCHAR(32) NOT NULL, entity_id BIGINT NOT NULL, name TEXT NOT NULL,
+        status TEXT NOT NULL, image_path TEXT NOT NULL DEFAULT (''), source TEXT NOT NULL DEFAULT (''),
+        metadata LONGTEXT NOT NULL DEFAULT ('{}'), message TEXT NOT NULL DEFAULT (''), checked_at BIGINT NOT NULL,
         PRIMARY KEY(entity_type, entity_id)
     )");
-    return $pdo;
 }
 
 // --------------------------------------------------------------------------
@@ -385,7 +397,7 @@ function participant_save_manual_image_url(int $id, mixed $url): array
 function sports_odds_api_key_get(): string
 {
     $pdo = sports_registry_pdo();
-    $stmt = $pdo->prepare('SELECT value FROM sport_settings WHERE key=?');
+    $stmt = $pdo->prepare('SELECT value FROM sport_settings WHERE `key`=?');
     $stmt->execute(['odds_api_key']);
     $val = (string) ($stmt->fetchColumn() ?: '');
     if ($val !== '') {
@@ -409,14 +421,14 @@ function sports_odds_api_key_get(): string
 function sports_odds_api_key_set(string $key): void
 {
     $pdo = sports_registry_pdo();
-    $stmt = $pdo->prepare('INSERT INTO sport_settings(key, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at');
+    $stmt = $pdo->prepare('INSERT INTO sport_settings(`key`, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(`key`) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at');
     $stmt->execute(['odds_api_key', trim($key), time()]);
 }
 
 function sports_api_sports_key_get(): string
 {
     $pdo = sports_registry_pdo();
-    $stmt = $pdo->prepare('SELECT value FROM sport_settings WHERE key=?');
+    $stmt = $pdo->prepare('SELECT value FROM sport_settings WHERE `key`=?');
     $stmt->execute(['api_sports_key']);
     return (string) ($stmt->fetchColumn() ?: '');
 }
@@ -424,7 +436,7 @@ function sports_api_sports_key_get(): string
 function sports_api_sports_key_set(string $key): void
 {
     $pdo = sports_registry_pdo();
-    $stmt = $pdo->prepare('INSERT INTO sport_settings(key, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at');
+    $stmt = $pdo->prepare('INSERT INTO sport_settings(`key`, value, updated_at) VALUES(?, ?, ?) ON CONFLICT(`key`) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at');
     $stmt->execute(['api_sports_key', trim($key), time()]);
 }
 
@@ -1015,9 +1027,10 @@ function participant_get_all(array $filters = []): array
         $params[] = $term;
     }
 
+    $separator = app_db_is_mysql($pdo) ? ' SEPARATOR ", "' : ', ", "';
     $sql = 'SELECT p.*, sc.name AS category_name, sc.slug AS category_slug,
-            (SELECT GROUP_CONCAT(t.title, ", ") FROM tournaments t JOIN participant_tournaments pt ON pt.tournament_id = t.id WHERE pt.participant_id = p.id) AS tournaments_titles,
-            (SELECT GROUP_CONCAT(t.odds_sport_key, ", ") FROM tournaments t JOIN participant_tournaments pt ON pt.tournament_id = t.id WHERE pt.participant_id = p.id) AS tournaments_keys
+            (SELECT GROUP_CONCAT(t.title' . $separator . ') FROM tournaments t JOIN participant_tournaments pt ON pt.tournament_id = t.id WHERE pt.participant_id = p.id) AS tournaments_titles,
+            (SELECT GROUP_CONCAT(t.odds_sport_key' . $separator . ') FROM tournaments t JOIN participant_tournaments pt ON pt.tournament_id = t.id WHERE pt.participant_id = p.id) AS tournaments_keys
             FROM participants p
             JOIN sports_categories sc ON sc.id = p.sports_category_id ' .
             ($where ? 'WHERE ' . implode(' AND ', $where) . ' ' : '') .
@@ -1031,8 +1044,9 @@ function participant_get_all(array $filters = []): array
 function participant_get(int $id): ?array
 {
     $pdo = sports_registry_pdo();
+    $separator = app_db_is_mysql($pdo) ? ' SEPARATOR ", "' : ', ", "';
     $stmt = $pdo->prepare('SELECT p.*, sc.name AS category_name, sc.slug AS category_slug,
-            (SELECT GROUP_CONCAT(t.title, ", ") FROM tournaments t JOIN participant_tournaments pt ON pt.tournament_id = t.id WHERE pt.participant_id = p.id) AS tournaments_titles,
+            (SELECT GROUP_CONCAT(t.title' . $separator . ') FROM tournaments t JOIN participant_tournaments pt ON pt.tournament_id = t.id WHERE pt.participant_id = p.id) AS tournaments_titles,
             (SELECT GROUP_CONCAT(pt.tournament_id) FROM participant_tournaments pt WHERE pt.participant_id = p.id) AS tournament_ids
             FROM participants p
             JOIN sports_categories sc ON sc.id = p.sports_category_id
@@ -2219,7 +2233,17 @@ function sports_api_sync_teams(int|string $sportIdOrSlug, ?int $competitionId = 
                     ->execute([$teamId, (int) $comp['id'], $now]);
 
                 try {
-                    $pdo->prepare('INSERT INTO teams (id, sport_id, api_team_id, name, slug, code, country, image_key, image_path, source_image_url, image_source, image_failure, enabled, api_data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "", ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, code=excluded.code, updated_at=excluded.updated_at')
+                    $mirrorTeam = 'INSERT INTO teams (id, sport_id, api_team_id, name, slug, code, country, image_key, image_path, source_image_url, image_source, image_failure, enabled, api_data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, "", ?, ?, ?, ?, ?, 1, ?, ?, ?)';
+                    if (app_db_is_mysql($pdo)) {
+                        // The secondary provider ID can already belong to a different legacy row.
+                        $mirrorTeam .= ' ON DUPLICATE KEY UPDATE
+                            name=IF(id=VALUES(id),VALUES(name),name),
+                            code=IF(id=VALUES(id),VALUES(code),code),
+                            updated_at=IF(id=VALUES(id),VALUES(updated_at),updated_at)';
+                    } else {
+                        $mirrorTeam .= ' ON CONFLICT(id) DO UPDATE SET name=excluded.name, code=excluded.code, updated_at=excluded.updated_at';
+                    }
+                    $pdo->prepare($mirrorTeam)
                         ->execute([$teamId, (int) $sport['id'], $apiTeamId, $teamName, $teamSlug, $code, $imageKey, $existing['image_path'] ?? '', $logoUrl, $existing['image_source'] ?? 'api', (int)($existing['image_failure'] ?? 0), json_encode($rawItem, JSON_UNESCAPED_SLASHES), $now, $now]);
                     $pdo->prepare('INSERT OR IGNORE INTO team_competitions (team_id, competition_id) VALUES (?, ?)')
                         ->execute([$teamId, (int) $comp['id']]);

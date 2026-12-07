@@ -65,6 +65,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             ':updated_at' => time(),
             ':id' => $slotId,
         ]);
+        blog_clear_api_cache();
     }
 
     csrf_rotate();
@@ -90,7 +91,7 @@ $eligibleSql = '(' . games_ph_allowed_sql('games.restrictions') . ') AND (' . ga
 $where = [$eligibleSql];
 $params = [];
 if ($search !== '') {
-    $where[] = '(name LIKE :search OR slug LIKE :search OR provider LIKE :search OR type LIKE :search)';
+    $where[] = '(LOWER(name) LIKE LOWER(:search) OR LOWER(slug) LIKE LOWER(:search) OR LOWER(provider) LIKE LOWER(:search) OR LOWER(type) LIKE LOWER(:search))';
     $params[':search'] = '%' . $search . '%';
 }
 if ($provider !== '') {

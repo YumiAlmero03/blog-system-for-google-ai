@@ -44,7 +44,11 @@ $orderSql = match ($sort) {
 };
 $page=max(1,min(100000,(int)checker_filter('page'))); $size=50; $where=[]; $params=[];
 if (checker_filter('inactive')!=='1') $where[]='in_sitemap=1';
-if ($search!=='') { $where[]="url LIKE ? ESCAPE '\\'"; $params[]=blog_like_term($search); }
+if ($search!=='') {
+    $url = app_db_is_mysql($pdo) ? 'CONVERT(url USING utf8mb4) COLLATE NOCASE' : 'url';
+    $where[] = "$url LIKE ? ESCAPE '\\'";
+    $params[] = blog_like_term($search);
+}
 $statuses=['Indexed','Not Indexed','Unknown','Error','Pending']; $types=['page','blog','game','other'];
 if (in_array($status,$statuses,true)) { $where[]='check_status=?'; $params[]=$status; }
 if (in_array($type,$types,true)) { $where[]='content_type=?'; $params[]=$type; }

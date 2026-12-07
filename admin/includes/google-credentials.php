@@ -79,7 +79,7 @@ function google_state(): array
     if ($data !== null) {
         return $data;
     }
-    $legacyPath = google_legacy_config_path();
+    $legacyPath = app_db_is_mysql($pdo) ? null : google_legacy_config_path();
     if ($legacyPath !== null) {
         $legacy = json_decode((string) @file_get_contents($legacyPath), true);
         if (is_array($legacy)) {
@@ -97,7 +97,7 @@ function google_write_state(array $state, ?array $expected = null): void
     $pdo = blogs_pdo();
     $own = !$pdo->inTransaction();
     if ($own) {
-        $pdo->exec('BEGIN IMMEDIATE');
+        app_db_begin_write($pdo);
     }
     try {
         if ($expected !== null) {
@@ -113,18 +113,18 @@ function google_write_state(array $state, ?array $expected = null): void
         );
         $stmt->execute(['google_config', $json, time()]);
         if ($own) {
-            $pdo->exec('COMMIT');
+            app_db_commit_write($pdo);
         }
     } catch (Throwable $error) {
         if ($own) {
             try {
-                $pdo->exec('ROLLBACK');
+                app_db_rollback_write($pdo);
             } catch (Throwable) {
             }
         }
         throw $error;
     }
-    $legacyPath = google_legacy_config_path();
+    $legacyPath = app_db_is_mysql($pdo) ? null : google_legacy_config_path();
     if ($legacyPath !== null) {
         @unlink($legacyPath);
     }
