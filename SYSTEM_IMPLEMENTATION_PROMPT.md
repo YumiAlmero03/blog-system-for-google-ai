@@ -1,172 +1,265 @@
-# System Implementation Prompt Guide
+# Google AI Studio Frontend & SEO Integration Prompt
 
-Use this document when spinning up a newly created site or upgrading another copy of this CMS so all modules, APIs, security rules, media pipelines, integrations, cron jobs, and bug fixes from this system are implemented consistently.
+Use this prompt inside **Google AI Studio Apps** ([aistudio.google.com/apps](https://aistudio.google.com/apps)) to generate a fast, SEO-first frontend website that integrates directly with this PHP CMS backend's public APIs (Blogs, Games/Slots, Sports/Odds, Play Now Tracking, Live Chat, Support Tickets, and SEO Settings).
 
 ---
 
 ## How to Use
 
-1. Copy everything inside the **Master Implementation Prompt** code block below.
-2. Paste it into your AI coding assistant inside the target repository (replace `<TARGET_DOMAIN>`, `<TARGET_TIMEZONE>`, `<TARGET_ADMIN_EMAIL>`, etc. where applicable).
-3. After implementation, run the verification test suite and build a deployment package with `python3 admin/scripts/updater.py --build .` if deploying to aaPanel/Linux.
+1. Copy everything inside the **Copy-Paste Prompt for Google AI Studio** code block below.
+2. Fill in the **Project Brief** section at the top with your:
+   - **Main Keyword / Brand**
+   - **Reference Website**
+   - **Pages & Target Keywords**
+3. Paste it into [https://aistudio.google.com/apps](https://aistudio.google.com/apps) and build.
+4. During preview inside Google AI Studio, the app automatically uses clean fallback demo data when the PHP backend isn't reachable. Once deployed to your aaPanel/web server alongside `/api/`, `/game-api/`, and `/odds-api/`, it automatically loads live data from your CMS.
 
 ---
 
-## Master Implementation Prompt
+## Copy-Paste Prompt for Google AI Studio
 
 ```markdown
-You are implementing and bringing a newly created PHP 8.1+ / SQLite CMS codebase up to parity with the reference architecture described below. Follow every requirement strictly, reuse shared helpers instead of duplicating logic, keep secrets out of client-side and public endpoints, update `README.md`, `admin/AGENT.md`, and `admin/API.md` if any routes or maintained docs change, and verify every changed component with `php -l`, JS syntax checks, and the test suite.
+You are building a production-ready, SEO-optimized frontend website (React + TypeScript + Tailwind CSS) that connects to an existing PHP CMS backend via its public REST APIs.
 
 ---
 
-### 1. Environment Configuration (`admin/.env` & `admin/.env.example`)
-Ensure `admin/.env.example` documents every environment variable with clear comments, and configure `admin/.env` (never commit real secrets) with:
+### 1. Project Brief (User Inputs)
 
-- **Admin Auth & JWTs**:
-  - `ADMIN_USERNAME` (super_user username)
-  - `ADMIN_PASSWORD_HASH` (bcrypt/argon2id hash via `password_hash()`)
-  - `ADMIN_JWT_SECRET` (signing secret for admin sessions; falls back to `BLOG_API_JWT_SECRET`)
-  - `BLOG_API_JWT_SECRET` (64-char hex recommended for `/api/blog-public-token.php`)
-- **Application & URLs**:
-  - `SITE_BASE_URL` (e.g. `https://example.com/` — canonical/sitemap/indexing origin, takes precedence over UI setting)
-  - `FRONTEND_URL` (optional headless/frontend URL; falls back to `SITE_BASE_URL`)
-  - `ADMIN_TIMEZONE` (e.g. `Asia/Manila` — used for blog scheduling and publish dates)
-- **SlotsLaunch Integration (Server-Only)**:
-  - `SLOTSLAUNCH_API_TOKEN` (API token for game/provider imports)
-  - `SLOTSLAUNCH_API_KEY` (public site key included in signed iframe query string)
-  - `SLOTSLAUNCH_API_SECRET` (HMAC secret; NEVER expose to client JS or frontend env)
-  - `SLOTSLAUNCH_SITE_DOMAIN` (registered domain used in HMAC signature, without `www.`)
-  - `SLOTSLAUNCH_IFRAME_TTL` (`60`–`86400`, default `3600`)
-  - `SLOTSLAUNCH_ORIGIN` (registered website origin for SlotsLaunch API requests; falls back to `SLOTSLAUNCH_SITE_DOMAIN`)
-- **Support, AI & Google Indexing**:
-  - `TICKET_FROM_EMAIL` (sender email for support tickets)
-  - `OPENROUTER_API_KEY` (plus optional `OPENROUTER_MODEL` defaulting to `nvidia/nemotron-3.5-super-vl:free`, `OPENROUTER_API_URL`, `CHAT_AI_MODEL`, `LLMS_AI_MODEL`, `OPENROUTER_WEB_SEARCH` for daily game enrichment, `llms.txt` generation, and AI chat worker)
-  - `GOOGLE_PRIVATE_DIR` (directory outside web root, or inside protected `admin/storage/.google-private` on open_basedir hosts)
-  - `GOOGLE_INDEXING_ENABLED` (`"false"` by default unless pages use supported Google Indexing API schema such as `JobPosting` or `BroadcastEvent`; Search Console sitemap submission & URL Inspection work independently)
-  - `GOOGLE_INDEXING_DAILY_LIMIT` (default `"200"`)
+- **Main Keyword / Brand Name:** `<YOUR_MAIN_KEYWORD_OR_BRAND>`
+- **Production Domain / Base URL:** `<https://yourdomain.com>`
+- **Reference Website (visual layout & UX inspiration ONLY — write 100% original copy, brand identity, and assets; never copy brand names, logos, or text):** `<https://reference-website.example>`
+- **Target Market / Locale:** `<e.g., Philippines / en-PH>`
+- **Primary CTA / Auth Redirect Destinations (configured via `.env`):**
+  - Login Redirect URL: `<https://target-platform.example/login>`
+  - Register Redirect URL: `<https://target-platform.example/register>`
+  - Play Now Redirect URL: `<https://target-platform.example/playnow>`
+  - Promo Code Redirect URL: `<https://target-platform.example/register?promo={code}>`
+- **Pages & Target Keywords:**
+  - `/` (Home) — Keywords: `<primary keyword, secondary keywords>`
+  - `/games/` (or `/slots/`) — Keywords: `<games hub keywords>`
+  - `/games/:slug/` (Dynamic Game Detail) — Data from `GET /game-api/game.php?slug=:slug`
+  - `/blogs/` (Blog Hub) — Keywords: `<blog hub keywords>`
+  - `/blogs/:slug/` (Dynamic Blog Article) — Data from `GET /api/blog.php?slug=:slug`
+  - `/sports/` (Sports & Odds — include if applicable) — Data from `GET /odds-api/sports.php`
+  - `/support/` (Support & Contact — include if applicable) — Uses Live Chat + Ticket APIs
+  - `<Add any additional custom pages and their exact target keywords here, one per line>`
+    - `/<page-1>/` — Keywords: `<keywords>`
+    - `/<page-2>/` — Keywords: `<keywords>`
 
 ---
 
-### 2. Core Storage Architecture (`admin/includes/` & `admin/storage/`)
-- Use SQLite via PDO in `admin/storage/` (overridable via `APP_STORAGE_DIR`):
-  - `admin/storage/blogs.sqlite`: blogs, taxonomy (`categories`, `tags`, `blog_post_tags`), users, writers, SEO/site settings (`app_settings`), indexing queues (`indexing_public_urls`, `indexing_notifications`, `indexing_google_events`, `indexing_jobs`, `google_indexing_attempts`, `google_indexing_queue`).
-  - `admin/storage/games.sqlite`: attached as `game_store` by shared DB connection helpers so blog demos and indexing can query games without duplicating tables (`games`, `game_providers`, `game_types`, `game_themes`, `game_theme_links`, `game_provider_settings`, `game_module_settings`).
-  - `admin/storage/sports-livescore.sqlite` & `admin/storage/sports-registry.sqlite` & `admin/storage/odds-api.sqlite`: Odds API plugin layout builder, cache, credentials, and sports registry.
-- Keep private directories (`admin/storage`, `admin/includes`, `admin/scripts`, `admin/test`, `admin/chats`, `admin/data`, `admin/update-packages`, `admin/plugin/*/includes`, `admin/plugin/*/scripts`) blocked from direct HTTP access in `.htaccess` and Nginx configs.
-- Write uploaded media consistently to both `admin/uploads/...` and public `uploads/...` (e.g. `uploads/blogs/`, `uploads/games/`, `uploads/providers/`, `uploads/sports/`).
+### 2. Frontend Architecture & Google AI Studio Preview Compatibility
+
+1. **Centralized API Client (`src/lib/api.ts`)**:
+   - Read optional `import.meta.env.VITE_API_BASE_URL || ''` so production uses same-origin relative URLs (`/api/...`, `/game-api/...`, `/odds-api/...`) with zero hardcoded localhost URLs.
+   - Add a `resolveAssetUrl(path: string)` helper that prefixes relative `/uploads/...` paths with `API_BASE_URL` when hosted on a separate frontend origin, and returns absolute `https://` URLs unchanged.
+   - Use `AbortController` timeouts (e.g. 12s) and graceful JSON error handling.
+   - **Automatic Preview Fallback**: When the PHP backend is unavailable (such as inside Google AI Studio preview where `/api/*.php` returns HTML/404 or fails to connect), fall back cleanly to realistic, keyword-relevant mock data matching the exact API response schemas below so every page, game card, blog article, category filter, and modal previews smoothly. Never hardcode a toggle that disables live APIs in production—always attempt the real API first.
+2. **Frontend Environment Variables (`.env` & `.env.example`)**:
+   - Create a `.env.example` documenting all public frontend variables (never include backend secrets):
+     ```env
+     # Optional API origin override (leave empty in production for same-origin /api, /game-api, /odds-api)
+     VITE_API_BASE_URL=""
+
+     # Canonical production site URL (used for canonicals, OG URLs, and robots.txt Sitemap)
+     VITE_SITE_URL="https://yourdomain.com"
+
+     # Search engine indexing switch:
+     # false = staging/preview (<meta name="robots" content="noindex, nofollow"> + Disallow: / in robots.txt)
+     # true  = live production (<meta name="robots" content="index, follow"> + Allow: / in robots.txt)
+     VITE_ROBOTS_INDEX="false"
+
+     # Login, Register, Play Now & Promo Code redirect destinations
+     VITE_LOGIN_URL="https://target-platform.example/login"
+     VITE_REGISTER_URL="https://target-platform.example/register"
+     VITE_PLAYNOW_URL="https://target-platform.example/playnow"
+
+     # Fallback redirect target for /promo-code/:code or promo claim forms (supports {code} placeholder)
+     VITE_PROMO_REDIRECT_URL="https://target-platform.example/register?promo={code}"
+     ```
+   - Create a shared `src/lib/redirects.ts` helper that validates configured URLs (allowing only `https://`, `http://`, or site-relative `/...`), fires non-blocking `POST /api/playnow-click.php` tracking (`keepalive: true`), and performs the redirect so Login, Register, Play Now, and Promo Code buttons/routes all stay consistent.
+3. **Security & Privacy Rules**:
+   - Never include, reference, or request admin endpoints (`/admin/*`) or server secrets (`SLOTSLAUNCH_API_SECRET`, `OPENROUTER_API_KEY`, `ADMIN_JWT_SECRET`, `BLOG_POST_API_KEY`) in frontend code or `VITE_*` variables.
+   - Never construct signed SlotsLaunch iframe URLs on the client—always use `game.iframeUrl` or `GET /api/slotlaunch-embed.php`.
+4. **Design & UX Standards**:
+   - Match the layout polish, spacing, responsiveness, and visual hierarchy of the **Reference Website**, adapted cleanly for the brand's identity and keyword niche.
+   - Mobile-first responsive design (360px phones through 1440px+ desktops) with sticky mobile-friendly navigation, clean category/filter controls, skeleton loaders, clear empty states, and retryable error states.
+   - Fast performance & Core Web Vitals: lazy-load below-the-fold images (`loading="lazy" decoding="async"`), reserve explicit image aspect ratios (`aspect-video`, `aspect-[4/3]`, fixed avatar sizes) to eliminate CLS, and keep hero LCP lightweight.
 
 ---
 
-### 3. Blog System, Rich Editor, Markdown Renderer & WordPress Importer
-1. **Shared Markdown & Block Renderer (`admin/includes/blog-renderer.php`)**:
-   - Render Markdown and custom blocks (`:::button`, `:::table`, `:::custom-code`, `:::slot-demo`, `:::faq`, `:::quote`, `:::countdown`) through `blog_render_content()` / `blog_render_markdown()`, generating `content_html` and JSON-LD `faq_schema`.
-   - In `blog_parse_faq_items()`, strip `****` and leading/trailing `*` wrappers from FAQ questions while preserving intentional internal Markdown emphasis.
-   - Keep `:::custom-code` restricted to administrators (`admin` / `super_user`) on save in `admin/blog-save.php`.
-   - Protect image markdown before link/emphasis replacements in `blog_render_inline_markdown()` so linked images `[![alt](src)](href){nofollow}` and standalone images `![alt](src)` render safely with `rel="noopener noreferrer"` (plus `nofollow` when requested).
+### 3. Technical SEO & On-Page SEO Requirements (Strict)
 
-2. **Blog Editor (`admin/blog-publish.php` & `admin/blogs.php`)**:
-   - Load existing posts for editing via `/admin/blog-publish.php?id=<slug>` fetching `/admin/blog-edit.php` and hydrating via `populateEditorFromBlog()`.
-   - **Critical JS Checks**:
-     - Ensure `slotDemoSearchTimer` (and all timer/state variables) is declared only once in `DOMContentLoaded` so no compile-time `SyntaxError` blocks editor hydration.
-     - Guard optional/nullable DOM references (`if (writerField)`, `cancelBtn`, `keyphraseSynonyms`, `seoScoreBadge`, `saveState`) in `populateEditorFromBlog()` so execution never aborts before `setEditorMarkdown()` and `setImage()`.
-     - Strip `****` and leading/trailing `*` from FAQ question strings in `normalizeFaqItems()` and `nodeToMarkdown()` so plain `<input>` FAQ question fields do not show literal asterisks.
-   - In `parseMarkdown()` in both `admin/blog-publish.php` and `admin/blogs.php`:
-     - Normalize legacy broken linked-image syntax `[!alt(src)](href){nofollow}` into `[![alt](src)](href){nofollow}` before escaping/replacing.
-     - Support both local `/uploads/blogs/...` paths and `https?://...` URLs in image and linked-image regexes so content images always display in WYSIWYG, Preview, and Yoast SEO checks.
-   - Ensure Demo Blocks (`:::slot-demo`) support game search via `GET /admin/game-search.php?search=...` and dynamically fetch signed iframe URLs via `GET /api/slotlaunch-embed.php?id=<api_id>`.
-
-3. **WordPress WXR Importer & Local Image Localization**:
-   - **`admin/includes/blog-wordpress-import.php`**:
-     - In `blog_wordpress_markdown()`:
-       - Preserve inner brackets for linked images (`[![alt](src)](href){nofollow}`) instead of stripping `[` and `]` inside `<a>` tags.
-       - Extract fallback image URLs from `src`, `data-src`, `data-lazy-src`, and the first URL in `srcset`.
-       - Strip `<script>`, `<style>`, `<noscript>`, and `<template>` elements completely.
-       - Escape `:::` sequences in `DOMText` and `<pre>` nodes as `: : :` so collapsed HTML cannot inject `:::custom-code` blocks.
-       - Strip `****` and leading/trailing `*` from extracted FAQ question headings (`blog_clean_faq_question()` / `blog_convert_markdown_faqs()`).
-     - In `blog_wordpress_manifest()`:
-       - Populate `'images' => array_keys($remoteImages)` covering `_thumbnail_id` attachment URLs, `<wp:post_parent>` attachments, and content `src`/`srcset` URLs.
-       - Fall back to the first `<wp:post_type>attachment</wp:post_type>` matching `<wp:post_parent>` when `_thumbnail_id` is absent.
-     - Implement `blog_repair_image_markdown(string $markdown, callable $localize): array` to repair mangled `[!alt(url)](href){nofollow}` links, strip `****`/outer `*` on `Q:` FAQ lines, and localize remote image URLs cleanly while reporting per-URL download failures without aborting unaffected content.
-   - **`admin/includes/blog-import-batches.php`**:
-     - Implement `blog_import_localize_remote_image(string $url): string` (and delegate `blog_import_restore_remote_image()` to it) to download remote images via cURL, validate MIME type & dimensions via `validate_blog_image_file()`, save content-addressed files (`substr(hash_file('sha256', $tmp), 0, 32) . '.' . $ext`) into both `admin/uploads/blogs/` and `uploads/blogs/`, and return `/uploads/blogs/<filename>`.
-   - **`admin/scripts/repair-wordpress-images.php`**:
-     - Provide CLI recovery script supporting `--xml=/path/to/export.xml`, `--post=slug`, and `--dry-run` that backs up `blogs.sqlite`, localizes featured and content images, updates `blog_posts`, triggers indexing queue updates, and clears API cache.
-
-4. **Scheduled Blog Publisher (`admin/scripts/publish-scheduled-blogs.php`)**:
-   - Ensure due `scheduled` posts automatically publish based on `ADMIN_TIMEZONE`, clear API caches, and enqueue URLs in the indexing queue.
+1. **Clean History Routing (No Hash URLs)**:
+   - Use clean paths (`/`, `/games/`, `/games/:slug/`, `/blogs/`, `/blogs/:slug/`, `/sports/`, and all custom pages from the brief) — never `#/route`.
+   - Also route `/blog/:slug/` as an alias to the blog detail view so links from backend content (`blog.content_html`) and chat always resolve.
+2. **Dynamic Per-Route `<head>` SEO Component (`src/components/SeoHead.tsx`)**:
+   - Load global site SEO defaults once on startup via `GET /api/settings/seo.php`.
+   - Dynamically update on every route transition:
+     - `<title>` (50–60 chars, primary keyword near front; use `blog.seoTitle` on articles, `game.seo.title` on games, and `settings.default_seo_title` as fallback)
+     - `<meta name="description">` (140–160 chars, compelling & keyword-aligned; use `blog.excerpt`, `game.seo.description`, or `settings.default_meta_description`)
+     - `<link rel="canonical">` (absolute URL using `settings.website_url` or `window.location.origin` + clean route path, without tracking query params)
+     - `<meta name="robots" content="...">` controlled by `VITE_ROBOTS_INDEX`:
+       - Treat `VITE_ROBOTS_INDEX` as enabled only when its value is `"true"` or `"1"` (default `false` so staging/preview builds are never accidentally indexed).
+       - When `VITE_ROBOTS_INDEX` is `false`: force `<meta name="robots" content="noindex, nofollow">` on **every** route (both in static `index.html` via Vite `transformIndexHtml` and dynamically in `<SeoHead>`).
+       - When `VITE_ROBOTS_INDEX` is `true`: emit `<meta name="robots" content="index, follow">` on indexable pages, while still using `noindex, follow` on 404 or filtered search-result pages.
+     - **Redirect routes (`/login`, `/register`, `/signup`, `/playnow`, `/promo-code/:code`, `/bonus/:code`)**: ALWAYS emit `<meta name="robots" content="noindex, nofollow">` even when `VITE_ROBOTS_INDEX="true"`, so thin redirect URLs are never indexed.
+     - Also generate `robots.txt` from `VITE_ROBOTS_INDEX` during the Vite build (via a small plugin in `vite.config.ts`):
+       - `false`: `User-agent: *\nDisallow: /`
+       - `true`: `User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /promo-code/\nSitemap: <VITE_SITE_URL>/sitemap-index.xml`
+     - Open Graph (`og:type`, `og:title`, `og:description`, `og:url`, `og:image`, `og:site_name`) and Twitter Cards (`twitter:card="summary_large_image"`, `twitter:title`, `twitter:description`, `twitter:image`).
+   - Inject verification and analytics scripts dynamically from `GET /api/settings/seo.php` if non-empty:
+     - `google_search_console_verification` → `<meta name="google-site-verification" content="...">`
+     - `google_tag_id` (GTM) and/or `google_analytics_id` (GA4) injected once without duplicates.
+3. **Semantic HTML & Keyword Architecture**:
+   - Use proper landmarks: `<header>`, `<nav aria-label="...">`, `<main>`, `<article>`, `<section>`, `<footer>`.
+   - **Strictly one `<h1>` per page** containing the page's primary keyword naturally.
+   - Structure every landing page with clear `<h2>` and `<h3>` subheadings covering its secondary keywords, concise readable paragraphs, structured comparison/feature tables where useful, visible breadcrumb navigation, and an FAQ section using native `<details>` / `<summary>`.
+   - Add descriptive, keyword-relevant `alt` text on every image.
+   - Build strong contextual internal links across navigation, homepage hub cards, category pills, related blog posts, related games, and footer links covering every page in the brief.
+4. **JSON-LD Structured Data (Injected & Cleaned Up Per Route)**:
+   - **Home**: `WebSite` (with `SearchAction` if search exists) + `Organization`.
+   - **All inner pages**: `BreadcrumbList`.
+   - **Landing pages with FAQs**: `FAQPage` matching the visible FAQ items.
+   - **Blog detail (`/blogs/:slug/`)**: `BlogPosting` (`headline`, `description`, `image`, `datePublished`, `dateModified`, `author` from `blog.about_author.name`, `mainEntityOfPage`) **plus** render the backend's `faq_schema` JSON-LD script directly whenever `response.faq_schema` is non-null.
+   - **Game detail (`/games/:slug/`)**: `VideoGame` / `SoftwareApplication` with `name`, `description`, `image`, `author` (`game.provider.name`), `genre` (`game.type.name`), and `url` (`game.seo.canonicalUrl`).
 
 ---
 
-### 4. SlotsLaunch Signed Demo Iframes & Games Plugin (`admin/plugin/games/`, `game-api/`)
-1. **HMAC-SHA256 Signing Client (`admin/includes/slotslaunch-client.php`)**:
-   - Implement `SlotsLaunch\Client($apiKey, $apiSecret, $siteDomain, 'https://slotslaunch.com', $ttl)` with:
-     - `iframeUrl(int $gameId, ?int $ttl = null): string` (`$exp = time() + $ttl`, query params `token`, `exp`, `sig`).
-     - `signEmbed(int $gameId, int $exp): string` (`hash_hmac('sha256', "$gameId\n$exp\n$siteDomain", $apiSecret)` where `$siteDomain` strips `www.`).
-     - `apiHeaders(string $method, string $path, ?int $timestamp = null): array` (`X-SL-Timestamp` & `X-SL-Signature`).
-2. **Signed Embed Endpoint (`api/slotlaunch-embed.php`) & Admin Search (`admin/game-search.php`)**:
-   - `GET /api/slotlaunch-embed.php?id=<gameId>` (or `?url=https://slotslaunch.com/iframe/<id>`): signs embed URL server-side using `admin/.env` credentials and returns `{"url": "..."}`.
-   - `GET /admin/game-search.php?search=<term>&limit=8` (authenticated): searches eligible games (`published=1`, PH-allowed, visible) and returns normalized `slot_list_item()` payloads with signed `iframeUrl`.
-   - Use `SlotsLaunch\Client` in both `slot_list_iframe_url()` (`admin/plugin/games/includes/game-public.php`) and `blog_slotlaunch_signed_iframe_url()` (`admin/includes/blog-renderer.php`).
-3. **Public Game APIs & Eligibility**:
-   - Serve public routes via `/game-api/slot-list.php`, `/game-api/provider-list.php`, `/game-api/game.php`, `/game-api/game-play.php` (keeping `/api/` adapters compatible and returning 404 when plugin unavailable).
-   - Enforce `published=1`, `done_processing=1`, `is_viewable=1`, approved provider, valid slug, and PH restriction checks via `admin/plugin/games/includes/game-visibility.php` and `game-restrictions.php`.
-   - Implement **Recheck PH Availability** (`admin/plugin/games/includes/ph-availability.php`, `recheck-ph.php`, `recheck-ph.js`) to batch-verify SlotsLaunch country restrictions (`100` games/batch) using signed API headers and rebuild game sitemaps (`admin/plugin/games/scripts/generate-game-sitemaps.php`).
+### 4. Backend API Integration Contracts
+
+Integrate the following exact public endpoints from this project. Do not invent unsupported endpoints or rename query/response fields.
+
+#### A. Site SEO & Analytics Settings
+- **`GET /api/settings/seo.php`**
+  - Response:
+    ```json
+    {
+      "ok": true,
+      "settings": {
+        "website_name": "Site Name",
+        "website_url": "https://yourdomain.com",
+        "google_analytics_id": "G-XXXXXXXXXX",
+        "google_tag_id": "GTM-XXXXXXX",
+        "google_search_console_verification": "...",
+        "default_seo_title": "...",
+        "default_meta_description": "...",
+        "default_og_image": "/uploads/..."
+      }
+    }
+    ```
+
+#### B. Blog System (List, Categories, Detail, Engagement)
+- **`GET /api/blog-post-list.php`**
+  - Query params (all optional): `count` (1–100, default `10`), `page` (default `1`), `category` (category slug or ID; parent categories automatically include child categories).
+  - Response:
+    ```json
+    {
+      "ok": true,
+      "blogs": [
+        {
+          "id": "...",
+          "slug": "example-post",
+          "title": "Post Title",
+          "seoTitle": "SEO Title",
+          "category": { "name": "Guides", "slug": "guides", "parent_name": "" },
+          "tags": [{ "name": "Tips", "slug": "tips" }],
+          "author": "Author Name",
+          "writer": { "name": "...", "role_name": "...", "profile_image": "/uploads/..." },
+          "excerpt": "Short summary...",
+          "featuredImage": "/uploads/blogs/...",
+          "publishedAt": 1730000000,
+          "updatedAt": 1730000000,
+          "views": 120,
+          "likes": 15,
+          "dislikes": 1,
+          "readTime": "4 min read"
+        }
+      ],
+      "pagination": { "total": 42, "count": 10, "page": 1, "category": "", "totalPages": 5 }
+    }
+    ```
+- **`GET /api/blog-category-list.php`**
+  - Response: `{ "ok": true, "categories": [{ "id": "...", "name": "...", "slug": "...", "parent_id": null, "parent_name": "", "description": "...", "postCount": 5 }], "total": 5 }`
+- **`GET /api/blog.php?slug=<slug>`**
+  - Returns 404 for unknown/draft/future-scheduled posts (show a clean 404 state with links back to `/blogs/`).
+  - Response includes `ok`, `blog`, and `faq_schema`:
+    - Key `blog` fields: `id`, `slug`, `title`, `seoTitle`, `focusKeyphrase`, `excerpt`, `content_html`, `featuredImage`, `blogUrl`, `category` (`{ name, slug, parent }`), `tags`, `author`, `about_author` (`{ name, role_name, profile_image, bio, socials: [{ platform, url, label }] }`), `publishedAt`, `updatedAt`, `readTime`, `views`, `likes`, `dislikes`, `countdown` (`{ enabled, target, title, end_text, html }`), `countdown_html`.
+  - **Article Rendering Rules**:
+    - Render `blog.content_html` (not raw Markdown) inside a styled `.blog-content` container supporting responsive tables, FAQ `<details>` accordions, callout quotes, CTA buttons, linked images (preserving `nofollow` attributes), and embedded slot demo blocks.
+    - If `blog.countdown?.enabled` and `blog.countdown_html` are present, render the countdown banner (or live client timer synced to `blog.countdown.target`).
+    - Render an **About the Author** card using `blog.about_author` (showing `profile_image`, `name`, `role_name`, `bio`, and `socials` links).
+    - Inject `faq_schema` as `<script type="application/ld+json">` when non-null.
+- **`POST /api/blog-engagement.php`**
+  - JSON body: `{ "postId": "<blog.id>", "action": "view" | "like" | "dislike" }`
+  - Response: `{ "ok": true, "ignored": false, "counts": { "views": 121, "likes": 16, "dislikes": 1 } }`
+  - Fire `"view"` once per article visit (deduplicated per session); wire Like/Dislike buttons to update counts optimistically with the server response.
+
+#### C. Games / Slots Catalogue, Signed Demo Iframe & Player Counter
+- **`GET /game-api/slot-list.php`**
+  - Query params (all optional): `count` (1–100, default `24`), `page` (default `1`), `random` (`1` for random picks), `search`, `provider` (slug), `type` / `types` (comma-separated slugs), `featured` (`1`), `progressive` (`1`), `upcoming` (`1`), `megaways` (`1`), `sort` (`name_asc` | `rtp_desc` | `release_desc` | `updated_desc`).
+  - Response: `{ "ok": true, "slots": [{ "id", "apiId", "name", "slug", "gameUrl", "iframeUrl", "thumbnail", "shortDescription", "provider": { "name", "slug" }, "type": { "name", "slug" }, "themes", "rtp", "volatility", "featured", "progressive", "megaways", "release", "paylines", "minBet", "maxBet", "maxWinPerSpin", "updatedAt" }], "pagination": { "total", "count", "page", "totalPages" }, "filters": { ... } }`
+  - If the Games plugin is disabled on the backend, `slots` returns `[]` — render a clean empty state without crashing.
+- **`GET /game-api/provider-list.php`**
+  - Query params (optional): `count` or `limit` (1–1000).
+  - Response: `{ "ok": true, "providers": [{ "id", "apiId", "name", "slug", "thumbnail", "gameCount", "updatedAt" }], "total": 25 }`
+- **`GET /game-api/game.php?slug=<slug>`**
+  - Returns 404 if unavailable.
+  - Response: `{ "ok": true, "game": { ...slot fields..., "content_html", "reels", "maxExposure", "orientation", "bonusBuy", "autoplay", "quickspin", "tumblingReels", "increasingMultipliers", "currencies", "languages", "markets", "uniquePlayers", "playerCountMetric": "unique_browsers_on_this_site", "slotsLaunchPlays": { "count", "metric": "plays", "source": "slotslaunch", "scope": "network", "syncedAt", "stale" }, "seo": { "title", "description", "canonicalUrl", "image" } } }`
+  - Render `game.content_html` (sanitized HTML) for the game overview/guide. Display `slotsLaunchPlays.count` honestly as network plays (never label it "unique users").
+- **`GET /api/slotlaunch-embed.php?id=<apiId>`** (or `?url=<iframeUrl>`)
+  - Response: `{ "url": "https://slotslaunch.com/iframe/..." }`
+  - Call when launching the interactive game demo iframe (clicking "Play Free Demo") so the server returns a fresh signed iframe URL; fall back to `game.iframeUrl` if already signed.
+- **`POST /game-api/game-play.php`**
+  - JSON body: `{ "slug": "<game.slug>", "visitor_id": "<persistent localStorage UUID (32–80 chars)>" }`
+  - Call with `keepalive: true` **only when the visitor clicks to launch the demo** (never on page load). Swallow tracking errors so demo playback is never blocked.
+
+#### D. Sports & Odds Layouts (Include When Site Has a Sports Section)
+- **`GET /odds-api/sports.php`**
+  - Query params (optional): `category` (slug/ID), `sport` (key), `only_active=1`, `view=layouts|categories`.
+  - Response: `{ "ok": true, "categories": [{ "id", "name", "slug", "image_path", "tournaments": [{ "id", "title", "odds_sport_key", "layouts": [...] }] }], "layouts": [{ "id", "title", "sport", "columns_per_row", "embed_url", "embed_code", "api_url" }], "total_categories", "total_tournaments", "total_layouts" }`
+- **`GET /odds-api/sports-layout.php?id=<layoutId>&sport=<sportKey>&columns=<1|2|3>`**
+  - Returns projected cards (`ok`, `enabled`, `title`, `columns`, `title_blocks`, `records`, `sports`, `sport`, `updatedAt`) — or embed directly using a responsive `<iframe src="/odds-api/?iframe=<id>" loading="lazy">` with `embed_url` from `/odds-api/sports.php`.
+
+#### E. Login, Register, Play Now & Promo Code Redirects + Click Tracking
+- **`POST /api/playnow-click.php`**
+  - Attach a lightweight click tracker helper to all **Login**, **Register / Sign Up**, **Play Now**, and **Promo Code** CTA buttons using `fetch('/api/playnow-click.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ pageUrl, pagePath, pageTitle, referrer, targetUrl, buttonText, buttonClass, buttonId, section, location }) })`.
+  - Never block or delay link navigation if tracking fails.
+- **Login, Register & Play Now Redirects (Env-Driven)**:
+  - Do **not** build fake local auth forms or dummy user accounts. Every **Login** button/link and `/login` route tracks the click (`location: "login"`) and redirects to `VITE_LOGIN_URL` (falling back to `VITE_PLAYNOW_URL`).
+  - Every **Register / Sign Up** button/link and `/register` (or `/signup`) route tracks the click (`location: "register"`) and redirects to `VITE_REGISTER_URL` (falling back to `VITE_PLAYNOW_URL`).
+  - Every **Play Now** CTA and `/playnow` route tracks the click (`location: "playnow"`) and redirects to `VITE_PLAYNOW_URL`.
+- **Promo Code Redirects (`/promo-code/:code`)**:
+  - In production, this backend already serves `/promo-code/<CODE>` (`[A-Za-z0-9_-]{8,64}`) via `/promo-code.php` (managed in Admin → **Promo Links**), which logs the click, serves custom OG share tags, and redirects to the saved destination.
+  - Any link in the UI pointing to `/promo-code/<code>` MUST use a plain full-page `<a href="/promo-code/<code>">` (not React Router `<Link>`) so the PHP redirect handler runs on production.
+  - Also include a client-side fallback route `/promo-code/:code` (and `/bonus/:code`) for Google AI Studio preview or direct SPA fallback: validate `:code` (`^[A-Za-z0-9_-]{3,64}$`), fire non-blocking tracking to `POST /api/playnow-click.php` (`location: "promo-code"`, `section: code`), and redirect via `window.location.replace(...)` to `VITE_PROMO_REDIRECT_URL` with `{code}` replaced by `encodeURIComponent(code)` (falling back to `VITE_REGISTER_URL` or `VITE_PLAYNOW_URL`), rendering a brief "Redirecting..." state with a manual fallback `<a href="...">Continue</a>`.
+  - If a page includes a promo code input/claim widget, submitting a code tracks the click and redirects cleanly (either via full-page navigation to `/promo-code/<code>` when matching an admin promo link or directly to the `VITE_PROMO_REDIRECT_URL` template).
+
+#### F. Live Support Chat & Customer Tickets (Include When Site Has Support / Chat)
+- **`GET /api/chat-auto-responses.php`**
+  - Response: `{ "ok": true, "suggestions": [{ "id": "...", "label": "Claim bonus", "message": "Claim bonus" }] }` (render up to 5 clickable quick-reply chips in the chat widget).
+- **`POST /api/chat-session.php`** (Realtime Token-Authenticated Flow)
+  - Maintain a stable `client_id` per tab (`crypto.randomUUID()`) and store `sessionId` + `sessionToken` in `sessionStorage`.
+  - Actions (JSON POST):
+    1. Start: `{ "action": "start", "name": "Guest", "page_url": location.href, "client_id": clientId }` → returns `{ ok, sessionId, sessionToken, revision, version, messages, status: { agentOnline, playerOnline, waitingSince, aiPending, aiEnabled, supportName } }`.
+    2. Send: `{ "action": "send", "session_id", "session_token", "message": text, "client_message_id": crypto.randomUUID(), "client_id": clientId }`.
+    3. Poll (every 4s while chat open & visible, or use WebSocket `/chat-ws` with HTTP polling fallback): `{ "action": "poll", "session_id", "session_token", "version": lastVersion }`.
+    4. Heartbeat (every 25s while visible; send `online: false` on `visibilitychange` hidden): `{ "action": "heartbeat", "session_id", "session_token", "client_id": clientId, "online": true }`.
+    5. Disconnect (on `pagehide`): `{ "action": "disconnect", "session_id", "session_token", "client_id": clientId }`.
+  - Safely render clickable HTTP(S) and Markdown links in messages (`[Label](/path)` or `https://...`) without `dangerouslySetInnerHTML` XSS risks.
+- **`POST /api/customer-ticket.php`**
+  - JSON body: `{ "full_name", "contact", "topic", "problem", "page_url": location.href }`
+  - Response: `{ "ok": true, "emailSent": true, "warning": "..." }` — show confirmation whenever `ok === true` (even if `emailSent === false`).
 
 ---
 
-### 5. Odds API, Sports Registry & Logo Enrichment (`admin/plugin/odds-api/`)
-1. **Sports Registry & Logo Management**:
-   - Shared logo form fields & live preview (`admin/plugin/odds-api/includes/logo-fields.php`, `admin/plugin/odds-api/registry/logo-editor.js`) for team and tournament editors (`registry/team-edit.php`, `registry/tournament-edit.php`, `registry/teams.php`, `registry/registration.php`), preserving manual uploads during auto-enrichment.
-   - Automated free logo enrichment (`admin/plugin/odds-api/scripts/daily-sports-images.php`, `scripts/enrich-sports-images.php`) fetching from SportsDataverse and Wikimedia Commons with file locking and 429 rate-limit backoff.
-2. **Generic Sports Layout Builder & Public Endpoints**:
-   - Admin layout builder at `/admin/plugin/odds-api/sports/index.php` (`field|loop|button|link|text|image` node tree stored in `sports-livescore.sqlite`).
-   - Public endpoints `/odds-api/sports-layout.php?id=N&sport=KEY` (backed by `admin/plugin/odds-api/api/sports-layout.php`) and `/odds-api/sports.php`, with SSRF-hardened fetching, host caching (`sport_api_cache`), and IP rate limiting.
+### 5. Deliverables & Verification Checklist
 
----
-
-### 6. Live Chat, AI Worker, Tickets & Global SEO
-- **Live Chat (`api/chat-session.php`, `api/chat-auto-responses.php`, `api/chat-link-preview.php`, `admin/scripts/chat-ai-worker.php`, `admin/scripts/chat-socket/server.mjs`)**:
-  - Support token-authenticated real-time chat (`start|send|poll|heartbeat|disconnect`), keyword auto-responses (up to 5 suggestions), 180s initial AI fallback timer, preserved whitespace/newlines, and WebSocket relay `/chat-ws`.
-- **Google Search Console, Sitemap Submission & IndexNow (`admin/includes/google-credentials.php`, `admin/includes/seo-settings.php`, `admin/includes/public-head.php`, `admin/includes/indexnow.php`, `admin/indexnow-key.php`, `admin/includes/indexing-queue.php`, `admin/scripts/check-google-indexing.php`)**:
-  - Store site SEO settings (`website_name`, `website_url`, `google_analytics_id`, `google_tag_id` such as `GTM-*` / `GT-*` / `G-*` / `AW-*`, `google_search_console_verification`, `default_seo_title`, `default_meta_description`, `default_og_image`) in `blogs.sqlite` → `app_settings` and expose them via `/api/settings/seo.php` and `public_head_html()`.
-  - Store Google Search Console & Indexing API configuration and service-account credentials (`property`, `status`, `submission_pending`, `indexing_api_enabled`, `credentials`, `last_authenticated`, `removed`) in `blogs.sqlite` → `app_settings` (`google_config`), auto-migrating any legacy `google-config.json` from `GOOGLE_PRIVATE_DIR`. Keep `google_config` excluded from `/api/settings/seo.php` and restricted to `super_user`.
-  - Store IndexNow settings (`indexnow_config`) in `blogs.sqlite` → `app_settings`, with `admin/indexnow-key.php` + `.htaccess` fallback serving `/{key}.txt` from SQLite if static file creation is restricted.
-  - Automatically submit sitemaps to Search Console (`HTTP 204` expected), inspect up to daily quota (`200/day`), ping IndexNow for Bing/Yandex on content changes/removals, and only call Google Indexing API (`URL_UPDATED`/`URL_DELETED`) when enabled in SEO Settings or `GOOGLE_INDEXING_ENABLED="true"` (sites without `JobPosting`/`BroadcastEvent` schema receive `HTTP 403` from Google Indexing API and should leave it disabled).
-
----
-
-### 7. Scheduled Cron Jobs (`Cron_Setup.md`)
-Configure these recurring CLI jobs in aaPanel Cron or system crontab (all running from site root, no `&` or `nohup`):
-1. **Every 1 minute**: `php admin/scripts/publish-scheduled-blogs.php` (Blog Scheduler — Critical)
-2. **Every 30 minutes**: `php admin/scripts/check-google-indexing.php` (Sitemap submission, URL Inspection & IndexNow)
-3. **Daily 03:00**: `php admin/plugin/odds-api/scripts/daily-sports-images.php` (Sports team/tournament logo enrichment)
-4. **Daily 04:00**: `php admin/plugin/games/scripts/generate-game-sitemaps.php` (Game XML sitemaps & `sitemap-index.xml`)
-5. **Daily 02:00 (Optional)**: `python3 admin/plugin/games/scripts/enrich-games-daily.py` (AI game descriptions via OpenRouter `nvidia/nemotron-3.5-super-vl:free`, max 20/run)
-6. **Weekly Sun 05:00 (Optional)**: `php admin/plugin/odds-api/scripts/sync-odds-participants.php` (Sports participant rosters)
-
----
-
-### 8. Production Packaging & Verification
-1. **Deployment Packaging (`admin/scripts/updater.py`)**:
-   - Build deployable update package: `python3 admin/scripts/updater.py --build .` (outputs `admin/update-packages/full/updater.py` and `site-update.zip`, excluding `.env`, SQLite DBs, uploads, chats, logs).
-   - Validate on server before install: `python3 updater.py --check`, then install with `python3 updater.py` during maintenance mode.
-2. **Mandatory Verification Before Completion**:
-   - Run `php -l` on all modified PHP files.
-   - Check inline JS syntax (`node --check`) in admin templates (`admin/blog-publish.php`, `admin/blogs.php`).
-   - Run relevant test scripts in `admin/test/`:
-     - `php admin/test/test-fresh-storage.php`
-     - `php admin/test/test-blog-wordpress-import.php`
-     - `php admin/test/test-blog-import-batches.php`
-     - `php admin/test/test-blog-import-post.php`
-     - `php admin/test/test-public-details.php`
-     - `php admin/test/test-game-storage.php`
-     - `php admin/test/test-game-visibility.php`
-     - `php admin/test/test-game-ph-recheck.php`
-     - `php admin/test/test-registry-logos.php`
-     - `php admin/test/test-odds-api.php`
-     - `php admin/test/test-sports-api.php`
-     - `php admin/test/test-index-checker.php`
-     - `php admin/test/test-indexnow.php`
-     - `php admin/test/test-google-credentials.php`
-     - `node admin/test/test-custom-code-editor.cjs`
+Before finishing, ensure:
+1. Every page listed in the **Project Brief** is built with original SEO copy targeting its exact keywords, unique `<title>` + `<meta description>` + canonical + JSON-LD + single `<h1>`, and respects `VITE_ROBOTS_INDEX` (`noindex, nofollow` when `false`, `index, follow` when `true`, in both `index.html`/`<SeoHead>` and built `robots.txt`).
+2. All API calls go through `src/lib/api.ts`, match the exact endpoint paths/parameters/response fields above, and gracefully fall back to demo fixtures when previewed in Google AI Studio.
+3. Blog detail pages render `blog.content_html`, `blog.about_author`, engagement buttons, and `faq_schema` JSON-LD.
+4. Game catalog and detail pages support search/provider/type filters, signed demo launch via `/api/slotlaunch-embed.php`, and non-blocking play tracking via `/game-api/game-play.php`.
+5. Login, Register, Play Now, and Promo Code buttons/routes redirect via `VITE_LOGIN_URL`, `VITE_REGISTER_URL`, `VITE_PLAYNOW_URL`, and `VITE_PROMO_REDIRECT_URL` (with full-page `<a href="/promo-code/<code>">` for server-managed promo links and fallback SPA redirect for preview) and fire non-blocking tracking to `/api/playnow-click.php`.
+6. Responsive layout verified across mobile and desktop with zero TypeScript errors, zero broken routes, and zero exposed backend secrets.
 ```
