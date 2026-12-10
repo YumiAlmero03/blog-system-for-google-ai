@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/blog-storage.php';
 require_once __DIR__ . '/includes/api-rate-limit.php';
+require_once __DIR__ . '/includes/database.php';
 
 require_auth();
 
@@ -56,7 +57,8 @@ function storage_health_write_test(string $dir): array
 }
 
 $storageDir = blog_storage_dir();
-$apiCacheDir = $storageDir . '/api-cache';
+$apiCacheDir = blog_api_cache_dir();
+$databaseDriver = app_database_driver();
 
 $blogRead = ['ok' => false, 'error' => null];
 try {
@@ -74,7 +76,8 @@ echo json_encode([
     'ok' => true,
     'phpUser' => function_exists('get_current_user') ? get_current_user() : null,
     'storage' => storage_health_path_status($storageDir),
-    'sqlite' => storage_health_path_status(blogs_db_path()),
+    'databaseDriver' => $databaseDriver,
+    'sqlite' => $databaseDriver === 'sqlite' ? storage_health_path_status(blogs_db_path()) : null,
     'rateLimit' => storage_health_path_status(api_rate_limit_path()),
     'apiCache' => storage_health_path_status($apiCacheDir),
     'writeTests' => [

@@ -32,24 +32,27 @@ function game_visibility_sql(string $alias = 'games'): string
     return "$alias.is_viewable = 1 AND (" . game_provider_approved_sql($alias) . ')';
 }
 
-function game_public_eligibility_sql(string $alias = 'games'): string
+function game_public_eligibility_sql(string $alias = 'games', ?PDO $pdo = null): string
 {
-    return "NOT EXISTS (SELECT 1 FROM game_module_settings WHERE id=1 AND enabled=0) AND $alias.published = 1 AND $alias.done_processing = 1 AND (" . game_public_slug_sql($alias) . ') AND (' . games_ph_allowed_sql($alias . '.restrictions') . ') AND (' . game_visibility_sql($alias) . ')';
+    return "NOT EXISTS (SELECT 1 FROM game_module_settings WHERE id=1 AND enabled=0) AND $alias.published = 1 AND $alias.done_processing = 1 AND (" . game_public_slug_sql($alias, $pdo) . ') AND (' . games_ph_allowed_sql($alias . '.restrictions', $pdo) . ') AND (' . game_visibility_sql($alias) . ')';
 }
 
-function game_public_slug_sql(string $alias = 'games'): string
+function game_public_slug_sql(string $alias = 'games', ?PDO $pdo = null): string
 {
     // Same canonical alphabet/length as normalize_slug(), without rewriting stored slugs.
-    return "length($alias.slug) BETWEEN 1 AND 96 AND $alias.slug NOT GLOB '*[^a-z0-9-]*' AND $alias.slug NOT LIKE '-%' AND $alias.slug NOT LIKE '%--%' AND $alias.slug NOT LIKE '%-'";
+    $alphabet = ($pdo ? app_db_is_mysql($pdo) : app_database_driver() === 'mysql')
+        ? "NOT REGEXP_LIKE($alias.slug, '[^a-z0-9-]', 'c')"
+        : "$alias.slug NOT GLOB '*[^a-z0-9-]*'";
+    return "LENGTH($alias.slug) BETWEEN 1 AND 96 AND $alphabet AND $alias.slug NOT LIKE '-%' AND $alias.slug NOT LIKE '%--%' AND $alias.slug NOT LIKE '%-'";
 }
 
 function game_provider_settings_rows(PDO $pdo): array
 {
     $key = game_provider_key_sql();
     return $pdo->query("SELECT ($key) AS provider_key, MAX(provider) AS name, MAX(provider_slug) AS slug,
-        COUNT(*) AS game_count, COALESCE(s.approved,1) AS approved
+        COUNT(*) AS game_count, COALESCE(MAX(s.approved),1) AS approved
         FROM games LEFT JOIN game_provider_settings s ON s.provider_key=($key)
-        GROUP BY ($key) ORDER BY name COLLATE NOCASE,slug")->fetchAll();
+        GROUP BY ($key) ORDER BY MAX(provider) COLLATE NOCASE,MAX(provider_slug)")->fetchAll();
 }
 
 function game_provider_approval_save(PDO $pdo, string $key, mixed $approved): void

@@ -33,7 +33,7 @@ function check(bool $ok, string $message): void {
 }
 
 try {
-    echo "Starting 15-Point Odds API Tournament Editing & Participant Sync Verification...\n\n";
+    echo "Starting Odds API Tournament Editing & Participant Sync Verification...\n\n";
 
     $sample1x1Png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
 
@@ -231,6 +231,74 @@ try {
         '14. Detailed error status is recorded on the tournament without exposing API key'
     );
 
+    // 14b. An unavailable ATP/WTA participants endpoint must not delete local records.
+    $tennis = sports_category_save(['name' => 'Tennis', 'slug' => 'tennis', 'enabled' => 1]);
+    $atp = tournament_save([
+        'sports_category_id' => (int)$tennis['id'],
+        'title' => 'ATP',
+        'odds_sport_key' => 'tennis_atp',
+        'enabled' => 1,
+        'active' => 1,
+    ]);
+    $wta = tournament_save([
+        'sports_category_id' => (int)$tennis['id'],
+        'title' => 'WTA',
+        'odds_sport_key' => 'tennis_wta',
+        'enabled' => 1,
+        'active' => 1,
+    ]);
+    $tourParticipantTransport = static function(string $url): string {
+        return str_contains($url, 'tennis_atp')
+            ? json_encode([['id' => 'atp-local', 'full_name' => 'ATP Local Player']], JSON_THROW_ON_ERROR)
+            : json_encode([['id' => 'wta-local', 'full_name' => 'WTA Local Player']], JSON_THROW_ON_ERROR);
+    };
+    sports_registry_sync_tournament_participants((int)$atp['id'], $tourParticipantTransport);
+    sports_registry_sync_tournament_participants((int)$wta['id'], $tourParticipantTransport);
+    $unavailableTourTransport = static function(string $url): string {
+        $tourName = str_contains($url, 'tennis_atp') ? 'ATP' : 'WTA';
+        throw new RuntimeException("HTTP 404: {$tourName} not available");
+    };
+    foreach ([$atp, $wta] as $tour) {
+        try {
+            sports_registry_sync_tournament_participants((int)$tour['id'], $unavailableTourTransport);
+        } catch (RuntimeException) {
+            // The CLI reports this failure and continues with the next tournament.
+        }
+    }
+    $atpStillExists = tournament_get('tennis_atp');
+    $wtaStillExists = tournament_get('tennis_wta');
+    $localTourParticipants = $pdo->query("SELECT participant_id FROM participants WHERE participant_id IN ('atp-local','wta-local') ORDER BY participant_id")->fetchAll(PDO::FETCH_COLUMN);
+    check(
+        $atpStillExists !== null && $wtaStillExists !== null &&
+        $localTourParticipants === ['atp-local', 'wta-local'],
+        '14b. Missing ATP/WTA sync data leaves registered tournaments and local participants untouched'
+    );
+    tournament_save(['id' => (int)$atp['id'], 'enabled' => 1]);
+    tournament_save(['id' => (int)$wta['id'], 'enabled' => 1]);
+    $emptyCatalogRejected = false;
+    try {
+        sports_registry_sync_odds_sports(static fn(string $url): string => '[]');
+    } catch (RuntimeException $error) {
+        $emptyCatalogRejected = str_contains($error->getMessage(), 'no usable sport keys');
+    }
+    check(
+        $emptyCatalogRejected &&
+        (int)tournament_get('tennis_atp')['enabled'] === 1 &&
+        (int)tournament_get('tennis_wta')['enabled'] === 1,
+        '14c. Empty v4/sports response does not switch off registered tournaments'
+    );
+    $catalogSync = sports_registry_sync_odds_sports($mockSportsTransport);
+    $atpAfterCatalog = tournament_get('tennis_atp');
+    $wtaAfterCatalog = tournament_get('tennis_wta');
+    $localTourParticipants = $pdo->query("SELECT participant_id FROM participants WHERE participant_id IN ('atp-local','wta-local') ORDER BY participant_id")->fetchAll(PDO::FETCH_COLUMN);
+    check(
+        $catalogSync['tournaments_disabled'] === 2 &&
+        (int)$atpAfterCatalog['enabled'] === 0 &&
+        (int)$wtaAfterCatalog['enabled'] === 0 &&
+        $localTourParticipants === ['atp-local', 'wta-local'],
+        '14d. Successful v4/sports sync disables missing ATP/WTA listings without deleting their registry data'
+    );
+
     // 15. API key is never exposed
     $safeDiagEndpoint = '/v4/sports/' . rawurlencode($nba['odds_sport_key']) . '/participants';
     $allTournaments = tournament_get_all();
@@ -421,7 +489,7 @@ try {
     );
 
     echo "\n=======================================================================\n";
-    echo "SUCCESS: ALL 27 TOURNAMENT, REGISTRY & IMAGE EDITOR TESTS PASSED!\n";
+    echo "SUCCESS: ALL {$count} TOURNAMENT, REGISTRY & IMAGE EDITOR CHECKS PASSED!\n";
     echo "=======================================================================\n";
 
 } finally {

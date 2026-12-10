@@ -16,6 +16,8 @@ import zlib
 from pathlib import Path
 from typing import Any
 
+from game_database import GameConnection, open_game_database
+
 ROOT = Path(__file__).resolve().parents[3]
 LOG_PATH = Path(os.environ.get("APP_STORAGE_DIR") or ROOT / "storage") / "import-slotslaunch-games.log"
 SLOTSLAUNCH_DEFAULT_GAMES_URL = "https://slotslaunch.com/api/games"
@@ -197,7 +199,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         conn.commit()
 
 
-def upsert_lookup(conn: sqlite3.Connection, table: str, value: Any) -> tuple[int | None, str]:
+def upsert_lookup(conn: GameConnection, table: str, value: Any) -> tuple[int | None, str]:
     identifier, name = related_name(value)
     if not identifier or not name:
         return None, name
@@ -210,15 +212,15 @@ def upsert_lookup(conn: sqlite3.Connection, table: str, value: Any) -> tuple[int
     return (int(row[0]) if row else None), name
 
 
-def normalize_game(game: dict[str, Any]) -> dict[str, Any]:
+def normalize_game(conn: GameConnection, game: dict[str, Any]) -> dict[str, Any]:
     api_id = integer(first(game, ("id", "api_id", "game_id")))
     name = text(first(game, ("name", "title")))
     if not api_id or not name:
         raise ValueError("game is missing a stable API id or name")
     provider = first(game, ("provider", "provider_name"))
     game_type = first(game, ("type", "category", "type_name"))
-    provider_id, provider_name = related_name(provider)
-    type_id, type_name = related_name(game_type)
+    provider_id, provider_name = upsert_lookup(conn, 'game_providers', provider)
+    type_id, type_name = upsert_lookup(conn, 'game_types', game_type)
     themes = first(game, ("themes", "theme")) or []
     if not isinstance(themes, list):
         themes = [themes]
@@ -247,7 +249,7 @@ def normalize_game(game: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def save_game(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
+def save_game(conn: GameConnection, data: dict[str, Any]) -> int:
     columns = list(data)
     values = [data[column] for column in columns]
     assignments = ", ".join(f"{column} = excluded.{column}" for column in columns if column not in {"api_id", "created_at"})
@@ -263,15 +265,7 @@ def save_game(conn: sqlite3.Connection, data: dict[str, Any]) -> int:
     return int(row[0])
 
 
-def main() -> int:
-    configure_logging()
-    runtime = json.loads(subprocess.check_output(['php', str(ROOT / 'plugin/games/scripts/runtime.php')], text=True))
-    if not runtime['enabled']:
-        print('Games module disabled; skipping job.')
-        return 0
-    conn = sqlite3.connect(runtime['blogs'], timeout=30)
-    conn.execute('ATTACH DATABASE ? AS game_store', (runtime['games'],))
-    conn.row_factory = sqlite3.Row
+def run_import(conn: GameConnection) -> int:
     # PHP runtime initialization already migrated and initialized games.sqlite.
     unfinished = [row for row in conn.execute("SELECT api_id FROM games WHERE done_processing = 0 ORDER BY updated_at ASC, id ASC LIMIT ?", (MAX_GAMES_PER_RUN,))]
     existing_ids = {int(row[0]) for row in conn.execute("SELECT api_id FROM games")}
@@ -287,7 +281,7 @@ def main() -> int:
             break
         try:
             conn.execute("BEGIN")
-            save_game(conn, normalize_game(by_id[api_id]))
+            save_game(conn, normalize_game(conn, by_id[api_id]))
             conn.commit()
             completed += 1
             imported += int(api_id not in existing_ids)
@@ -302,6 +296,19 @@ def main() -> int:
     print(f"Failed: {failed}")
     print(f"Remaining: {remaining}")
     return 1 if failed else 0
+
+
+def main() -> int:
+    configure_logging()
+    runtime = json.loads(subprocess.check_output(['php', str(ROOT / 'plugin/games/scripts/runtime.php')], text=True))
+    if not runtime['enabled']:
+        print('Games module disabled; skipping job.')
+        return 0
+    conn = open_game_database(runtime)
+    try:
+        return run_import(conn)
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

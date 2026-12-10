@@ -79,7 +79,7 @@ foreach ($tournaments as $t) {
         );
     } catch (Throwable $e) {
         $failed++;
-        echo "FAILED: " . $e->getMessage() . " (continuing...)\n";
+        echo "FAILED: " . $e->getMessage() . " (registry records unchanged; continuing...)\n";
     }
 
     // Rate-limit pause between HTTP calls (250ms)

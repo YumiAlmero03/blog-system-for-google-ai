@@ -8,6 +8,10 @@ function games_pdo(): PDO { return blogs_pdo(); }
 /** Attach the independent catalogue, migrating legacy tables once under a lock. */
 function games_storage_attach(PDO $pdo): void
 {
+    if (app_db_is_mysql($pdo)) {
+        games_schema($pdo);
+        return;
+    }
     $lock = fopen(blog_storage_dir() . '/games-migration.lock', 'c');
     if (!$lock || !flock($lock, LOCK_EX)) throw new RuntimeException('Game migration lock unavailable.');
     try {
@@ -70,7 +74,13 @@ function games_enabled(): bool
 
 function games_cache_version(): string
 {
-    games_pdo();
+    $pdo = games_pdo();
+    if (app_db_is_mysql($pdo)) {
+        return implode(':', $pdo->query('SELECT DATABASE(), @@server_uuid,
+            COALESCE((SELECT MAX(updated_at) FROM games), 0),
+            COALESCE((SELECT MAX(updated_at) FROM game_providers), 0),
+            (SELECT enabled FROM game_module_settings WHERE id=1)')->fetch(PDO::FETCH_NUM));
+    }
     clearstatcache();
     return (string) @filemtime(games_db_path()) . ':' . (string) @filemtime(games_db_path().'-wal') . ':' . (games_enabled() ? '1' : '0');
 }

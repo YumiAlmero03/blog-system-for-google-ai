@@ -7,13 +7,13 @@ const BLOG_POST_LIST_CACHE_TTL = 60;
 
 function blog_post_list_cache_dir(): string
 {
-    return blog_storage_dir() . '/api-cache';
+    return blog_api_cache_dir();
 }
 
 function blog_post_list_cache_key(int $count, int $page, ?string $category): string
 {
     $dbPath = blogs_db_path();
-    $dbMtime = max(
+    $dbMtime = app_database_driver() === 'mysql' ? 0 : max(
         is_file($dbPath) ? (int) @filemtime($dbPath) : 0,
         is_file($dbPath . '-wal') ? (int) @filemtime($dbPath . '-wal') : 0
     );

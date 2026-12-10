@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/env.php';
+require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/blog-links.php';
 if (is_file(__DIR__ . '/../plugin/games/includes/storage.php')) {
     require_once __DIR__ . '/../plugin/games/includes/game-visibility.php';
@@ -205,6 +205,21 @@ function blogs_pdo(): PDO
     if (!$shutdownRegistered && function_exists('posix_geteuid') && posix_geteuid() === 0) {
         $shutdownRegistered = true;
         register_shutdown_function('blog_storage_sync_ownership');
+    }
+
+    if (app_database_driver() === 'mysql') {
+        require_once __DIR__ . '/admin-users.php';
+        require_once __DIR__ . '/blog-mysql-schema.php';
+        require_once __DIR__ . '/indexing-queue.php';
+        $connection = app_mysql_pdo();
+        blogs_mysql_schema($connection);
+        if (function_exists('games_storage_attach')) {
+            games_storage_attach($connection);
+        }
+        indexing_schema($connection);
+        $pdo = $connection;
+        blogs_publish_due_scheduled($pdo);
+        return $pdo;
     }
 
     $dbPath = blogs_db_path();
@@ -677,6 +692,9 @@ function blog_post_is_public(array $post, ?int $now = null): bool
 function blogs_publish_due_scheduled(PDO $pdo, ?int $now = null): int
 {
     $now ??= time();
+    $due = $pdo->prepare('SELECT id, slug, title, scheduled_at, published_at FROM blog_posts WHERE status = "scheduled" AND scheduled_at IS NOT NULL AND scheduled_at <= :now ORDER BY scheduled_at ASC');
+    $due->execute([':now' => $now]);
+    $duePosts = $due->fetchAll(PDO::FETCH_ASSOC);
     $stmt = $pdo->prepare(
         'UPDATE blog_posts
          SET status = "published",
@@ -690,6 +708,7 @@ function blogs_publish_due_scheduled(PDO $pdo, ?int $now = null): int
     $publishedCount = $stmt->rowCount();
     if ($publishedCount > 0) {
         $GLOBALS['blogs_published_scheduled_count'] = (int) ($GLOBALS['blogs_published_scheduled_count'] ?? 0) + $publishedCount;
+        $GLOBALS['blogs_published_scheduled_posts'] = $duePosts;
         blog_clear_api_cache();
         if (!$pdo->inTransaction()) {
             require_once __DIR__ . '/indexing-queue.php';
@@ -1041,9 +1060,22 @@ function blog_category_delete(string $id): array
     return blog_taxonomy_delete('category', $id);
 }
 
-function blog_clear_api_cache(): void
+function blog_api_cache_dir(): string
 {
     $dir = blog_storage_dir() . '/api-cache';
+    if (app_database_driver() === 'mysql') {
+        $identity = [
+            env_value('MYSQL_SOCKET') ?: (env_value('MYSQL_HOST') ?? '127.0.0.1') . ':' . (env_value('MYSQL_PORT') ?? '3306'),
+            env_value('MYSQL_DATABASE'),
+        ];
+        $dir .= '/mysql-' . hash('sha256', serialize($identity));
+    }
+    return $dir;
+}
+
+function blog_clear_api_cache(): void
+{
+    $dir = blog_api_cache_dir();
     if (!is_dir($dir)) {
         return;
     }
@@ -1289,7 +1321,9 @@ function blogs_page(int $count, int $page, ?string $category = null, ?string $st
         }
     }
     if ($search !== '') {
-        $where[] = '(title LIKE :search ESCAPE \'\\\' OR slug LIKE :search ESCAPE \'\\\' OR category LIKE :search ESCAPE \'\\\' OR author LIKE :search ESCAPE \'\\\' OR excerpt LIKE :search ESCAPE \'\\\' OR content LIKE :search ESCAPE \'\\\' OR focus_keyphrase LIKE :search ESCAPE \'\\\' OR status LIKE :search ESCAPE \'\\\')';
+        $searchFields = ['title', 'slug', 'category', 'author', 'excerpt', 'content', 'focus_keyphrase', 'status'];
+        $matches = array_map(static fn (string $field): string => "$field COLLATE NOCASE LIKE :search ESCAPE '\\'", $searchFields);
+        $where[] = '(' . implode(' OR ', $matches) . ')';
         $params[':search'] = blog_like_term($search);
         $searchCategoryIds = blog_category_filter_ids($pdo, $search);
         if ($searchCategoryIds) {
@@ -1411,58 +1445,56 @@ function blogs_upsert_with_pdo(PDO $pdo, array $blog): array
     $blog = blog_taxonomy_validate_assignment($pdo, $blog);
     require_once __DIR__ . '/indexing-queue.php';
     indexing_content_changed($pdo, 'blog');
-    $stmt = $pdo->prepare(
-        'INSERT INTO blog_posts (
-            id, slug, title, seo_title, category, category_id, author, excerpt, content, featured_image, status, focus_keyphrase, date_label, published_at, scheduled_at, created_at, updated_at, writer_id, countdown_enabled, countdown_target, countdown_title, countdown_end_text
-        ) VALUES (
-            :id, :slug, :title, :seo_title, :category, :category_id, :author, :excerpt, :content, :featured_image, :status, :focus_keyphrase, :date_label, :published_at, :scheduled_at, :created_at, :updated_at, :writer_id, :countdown_enabled, :countdown_target, :countdown_title, :countdown_end_text
-        )
-        ON CONFLICT(id) DO UPDATE SET
-            slug = excluded.slug,
-            title = excluded.title,
-            seo_title = excluded.seo_title,
-            category = excluded.category, category_id = excluded.category_id,
-            author = excluded.author,
-            writer_id = CASE WHEN :writer_provided THEN excluded.writer_id ELSE blog_posts.writer_id END,
-            excerpt = excluded.excerpt,
-            content = excluded.content,
-            featured_image = excluded.featured_image,
-            status = excluded.status,
-            focus_keyphrase = excluded.focus_keyphrase,
-            date_label = excluded.date_label,
-            published_at = excluded.published_at,
-            scheduled_at = excluded.scheduled_at,
-            updated_at = excluded.updated_at,
-            countdown_enabled = excluded.countdown_enabled,
-            countdown_target = excluded.countdown_target,
-            countdown_title = excluded.countdown_title,
-            countdown_end_text = excluded.countdown_end_text'
-    );
-    $stmt->execute([
-        ':id' => $blog['id'],
-        ':slug' => $blog['slug'],
-        ':title' => $blog['title'],
-        ':seo_title' => normalize_seo_title($blog['seoTitle'] ?? ($blog['seo_title'] ?? $blog['title'])),
-        ':category' => $blog['category'],
-        ':category_id' => $blog['categoryId'],
-        ':author' => $blog['author'],
-        ':writer_id' => $blog['writerId'] ?? null,
-        ':writer_provided' => array_key_exists('writerId',$blog) ? 1 : 0,
-        ':excerpt' => $blog['excerpt'],
-        ':content' => $blog['content'],
-        ':featured_image' => $blog['featuredImage'],
-        ':status' => normalize_blog_status($blog['status'] ?? null),
-        ':focus_keyphrase' => normalize_focus_keyphrase($blog['focusKeyphrase'] ?? ($blog['focus_keyphrase'] ?? '')),
-        ':date_label' => $blog['date'],
-        ':published_at' => $blog['publishedAt'] ?? null,
-        ':scheduled_at' => $blog['scheduledAt'] ?? null,
-        ':created_at' => $blog['createdAt'],
-        ':updated_at' => $blog['updatedAt'],
-        ':countdown_enabled' => !empty($blog['countdown_enabled']) || !empty($blog['countdownEnabled']) ? 1 : 0,
-        ':countdown_target' => (string)($blog['countdown_target'] ?? $blog['countdownTarget'] ?? ''),
-        ':countdown_title' => (string)($blog['countdown_title'] ?? $blog['countdownTitle'] ?? ''),
-        ':countdown_end_text' => (string)($blog['countdown_end_text'] ?? $blog['countdownEndText'] ?? ''),
-    ]);
+    $values = [
+        'id' => $blog['id'],
+        'slug' => $blog['slug'],
+        'title' => $blog['title'],
+        'seo_title' => normalize_seo_title($blog['seoTitle'] ?? ($blog['seo_title'] ?? $blog['title'])),
+        'category' => $blog['category'],
+        'category_id' => $blog['categoryId'],
+        'author' => $blog['author'],
+        'excerpt' => $blog['excerpt'],
+        'content' => $blog['content'],
+        'featured_image' => $blog['featuredImage'],
+        'status' => normalize_blog_status($blog['status'] ?? null),
+        'focus_keyphrase' => normalize_focus_keyphrase($blog['focusKeyphrase'] ?? ($blog['focus_keyphrase'] ?? '')),
+        'date_label' => $blog['date'],
+        'published_at' => $blog['publishedAt'] ?? null,
+        'scheduled_at' => $blog['scheduledAt'] ?? null,
+        'created_at' => $blog['createdAt'],
+        'updated_at' => $blog['updatedAt'],
+        'countdown_enabled' => !empty($blog['countdown_enabled']) || !empty($blog['countdownEnabled']) ? 1 : 0,
+        'countdown_target' => (string)($blog['countdown_target'] ?? $blog['countdownTarget'] ?? ''),
+        'countdown_title' => (string)($blog['countdown_title'] ?? $blog['countdownTitle'] ?? ''),
+        'countdown_end_text' => (string)($blog['countdown_end_text'] ?? $blog['countdownEndText'] ?? ''),
+    ];
+    if (array_key_exists('writerId', $blog)) {
+        $values['writer_id'] = $blog['writerId'];
+    }
+
+    $fields = array_keys($values);
+    $updates = array_diff($fields, ['id', 'created_at']);
+    $insert = 'INSERT INTO blog_posts (' . implode(', ', $fields) . ') VALUES (:' . implode(', :', $fields) . ')';
+    if (app_db_is_mysql($pdo)) {
+        try {
+            $pdo->prepare($insert)->execute($values);
+        } catch (PDOException $error) {
+            if ((int) ($error->errorInfo[1] ?? 0) !== 1062) {
+                throw $error;
+            }
+            // A slug collision must not overwrite a different post.
+            $assignments = array_map(static fn (string $field): string => "$field = :$field", $updates);
+            unset($values['created_at']);
+            $stmt = $pdo->prepare('UPDATE blog_posts SET ' . implode(', ', $assignments) . ' WHERE id = :id');
+            $stmt->execute($values);
+            if ($stmt->rowCount() === 0) {
+                throw $error;
+            }
+        }
+    } else {
+        $assignments = array_map(static fn (string $field): string => "$field = excluded.$field", $updates);
+        $pdo->prepare($insert . ' ON CONFLICT(id) DO UPDATE SET ' . implode(', ', $assignments))->execute($values);
+    }
 
     blog_taxonomy_assign_tags($pdo, $blog);
     require_once __DIR__ . '/indexing-queue.php';
@@ -1614,7 +1646,10 @@ function blogs_delete(string $id): bool
     $stmt = blogs_pdo()->prepare('DELETE FROM blog_posts WHERE id = :id OR slug = :id');
     $stmt->execute([':id' => normalize_slug($id)]);
     $deleted = $stmt->rowCount() > 0;
-    if ($deleted) { require_once __DIR__ . '/indexing-queue.php'; indexing_content_changed(blogs_pdo(), 'blog'); }
+    if ($deleted) {
+        blog_clear_api_cache();
+        indexing_content_changed(blogs_pdo(), 'blog');
+    }
 
     return $deleted;
 }

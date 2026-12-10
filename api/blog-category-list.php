@@ -16,12 +16,12 @@ function blog_category_list_allow_local_dev_origin(): void
 
 function blog_category_list_cache_dir(): string
 {
-    return blog_storage_dir() . '/api-cache';
+    return blog_api_cache_dir();
 }
 
 function blog_category_list_cache_key(): string
 {
-    $dbMtime = is_file(blogs_db_path()) ? (int) @filemtime(blogs_db_path()) : 0;
+    $dbMtime = app_database_driver() === 'sqlite' && is_file(blogs_db_path()) ? (int) @filemtime(blogs_db_path()) : 0;
 
     return hash('sha256', json_encode([
         'endpoint' => 'blog-category-list-v2',

@@ -51,10 +51,9 @@ try {
     }
 
     $options = [
-        // Public listings always respect both registry switches.
         'only_enabled' => true,
         'only_enabled_layouts' => true,
-        'only_active' => in_array(strtolower((string)($_GET['active'] ?? ($_GET['only_active'] ?? ''))), ['1', 'true', 'yes'], true),
+        'only_active' => true,
         'category' => $category,
         'sport' => $sport,
         'include_empty_categories' => in_array(strtolower((string)($_GET['include_empty'] ?? '')), ['1', 'true', 'yes'], true),

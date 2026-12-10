@@ -22,6 +22,50 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../includes/blog-import-batches.php';
+require_once __DIR__ . '/../includes/database.php';
+
+/** Save a restorable copy of the rows being repaired in MySQL. */
+function repair_wp_mysql_backup(PDO $pdo, array $changed): string
+{
+    $dir = realpath(blog_storage_dir());
+    $backup = $dir === false ? false : tempnam($dir, 'pre-image-repair-');
+    if ($backup === false || dirname($backup) !== $dir) {
+        if ($backup !== false) unlink($backup);
+        throw new RuntimeException('Could not create a private database backup.');
+    }
+
+    $lines = ['START TRANSACTION;'];
+    try {
+        $lock = $pdo->prepare('SELECT id, slug, featured_image, content, updated_at FROM blog_posts WHERE id = ? FOR UPDATE');
+        foreach ($changed as $item) {
+            $row = $item['row'];
+            $lock->execute([$row['id']]);
+            $current = $lock->fetch();
+            $lock->closeCursor();
+            if ($current !== $row) {
+                throw new RuntimeException('Post changed during repair: ' . $row['slug'] . '. Re-run the repair.');
+            }
+            $lines[] = sprintf(
+                "UPDATE blog_posts SET content=UNHEX('%s'), featured_image=UNHEX('%s'), updated_at=%d WHERE id=UNHEX('%s') AND slug=UNHEX('%s');",
+                bin2hex((string) $row['content']),
+                bin2hex((string) $row['featured_image']),
+                (int) $row['updated_at'],
+                bin2hex((string) $row['id']),
+                bin2hex((string) $row['slug'])
+            );
+        }
+        $lines[] = 'COMMIT;';
+        $sql = implode("\n", $lines) . "\n";
+        if (file_put_contents($backup, $sql) !== strlen($sql)) {
+            throw new RuntimeException('Could not write the database backup.');
+        }
+    } catch (Throwable $error) {
+        unlink($backup);
+        throw $error;
+    }
+
+    return $backup;
+}
 
 $options = getopt('', ['xml:', 'post:', 'dry-run', 'help']);
 if (isset($options['help'])) {
@@ -53,7 +97,7 @@ try {
     }
 
     $pdo = blogs_pdo();
-    $query = 'SELECT id, slug, featured_image, content FROM blog_posts' . ($onlySlug !== '' ? ' WHERE slug = :slug' : '') . ' ORDER BY slug';
+    $query = 'SELECT id, slug, featured_image, content, updated_at FROM blog_posts' . ($onlySlug !== '' ? ' WHERE slug = :slug' : '') . ' ORDER BY slug';
     $stmt = $pdo->prepare($query);
     $stmt->execute($onlySlug !== '' ? [':slug' => $onlySlug] : []);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -85,13 +129,19 @@ try {
 
     $changed = array_filter($work, static fn (array $item): bool => $item['changed']);
     if (!$dryRun && $changed) {
-        $backup = blogs_db_path() . '.pre-image-repair-' . date('YmdHis');
-        try { $pdo->exec("VACUUM INTO '" . str_replace("'", "''", $backup) . "'"); }
-        catch (Throwable) { if (!@copy(blogs_db_path(), $backup)) throw new RuntimeException('Could not back up the database; nothing was changed.'); }
-        echo "Database backup: $backup\n";
+        $mysql = app_db_is_mysql($pdo);
+        if (!$mysql) {
+            $backup = blogs_db_path() . '.pre-image-repair-' . date('YmdHis');
+            try { $pdo->exec("VACUUM INTO '" . str_replace("'", "''", $backup) . "'"); }
+            catch (Throwable) { if (!@copy(blogs_db_path(), $backup)) throw new RuntimeException('Could not back up the database; nothing was changed.'); }
+            echo "Database backup: $backup\n";
+        }
         $update = $pdo->prepare('UPDATE blog_posts SET content = :content, featured_image = :featured, updated_at = :now WHERE id = :id');
         $pdo->beginTransaction();
         try {
+            if ($mysql) {
+                echo "Database backup: " . repair_wp_mysql_backup($pdo, $changed) . "\n";
+            }
             foreach ($changed as $item) {
                 $update->execute([':content' => $item['repair']['content'], ':featured' => $item['featured'], ':now' => time(), ':id' => $item['row']['id']]);
             }

@@ -220,3 +220,87 @@
   #iframe-header .iframe-header-titles { width: 100%; }
   #iframe-header #refresh { align-self: flex-start; }
 }
+
+:root[data-theme="jade"] {
+  --jade-ink: #111410;
+  --jade-muted: #5d6857;
+  --jade-green: #5c763e;
+  --jade-green-dark: #4a6230;
+  --jade-surface: #f5f7f2;
+  --jade-tint: #edf3e6;
+  --surface-card-border: #dfe5d9;
+}
+
+:root[data-theme="jade"] body {
+  color: var(--jade-ink);
+  background-color: #fff;
+  background-image: radial-gradient(90% 60% at 50% -10%, #5c763e14, transparent 75%),
+    radial-gradient(circle at 95% 90%, #5c763e0f, transparent 60%);
+}
+
+:where([data-theme="jade"]) .nexa-card {
+  background-color: var(--jade-surface);
+  border-color: var(--surface-card-border);
+}
+
+:where([data-theme="jade"]) .nexa-card:hover {
+  border-color: var(--jade-green);
+  box-shadow: 0 16px 36px -12px #5c763e4d;
+}
+
+:where([data-theme="jade"]) #iframe-title,
+:where([data-theme="jade"]) :is(.api-value, .api-text) {
+  color: var(--jade-ink);
+}
+
+:where([data-theme="jade"]) :is(.api-text.api-role-description, .status-message) {
+  color: var(--jade-muted);
+}
+
+:where([data-theme="jade"]) :is(.api-label, .api-group-title, .api-link, .api-field-link, .api-role-badge, .api-btn-outline) {
+  color: var(--jade-green-dark);
+}
+
+:where([data-theme="jade"]) :is(.api-link, .api-field-link):hover {
+  color: #2f401c;
+}
+
+:where([data-theme="jade"]) #iframe-header,
+:where([data-theme="jade"]) :is(.api-group-title, .api-role-badge, .api-btn-outline) {
+  border-color: var(--surface-card-border);
+}
+
+:where([data-theme="jade"]) :is(.api-role-badge, .api-btn-outline:hover) {
+  background-color: var(--jade-tint);
+}
+
+:where([data-theme="jade"]) .gold-button {
+  background-image: linear-gradient(135deg, var(--jade-green), var(--jade-green-dark));
+  box-shadow: 0 4px 14px #5c763e59;
+}
+
+:where([data-theme="jade"]) .primary-emerald-button {
+  background-color: var(--jade-green);
+  box-shadow: 0 4px 15px #5c763e66;
+}
+
+:where([data-theme="jade"]) .primary-emerald-button:hover {
+  background-color: var(--jade-green-dark);
+  box-shadow: 0 6px 22px #5c763ea6;
+}
+
+:where([data-theme="jade"]) .secondary-glass-button {
+  color: var(--jade-green-dark);
+  background-color: var(--jade-surface);
+  border-color: var(--surface-card-border);
+}
+
+:where([data-theme="jade"]) .secondary-glass-button:hover {
+  color: var(--jade-green-dark);
+  border-color: var(--jade-green);
+  box-shadow: 0 0 15px #5c763e59;
+}
+
+:where([data-theme="jade"]) .status-error {
+  color: #9f2424;
+}

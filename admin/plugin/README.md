@@ -5,7 +5,7 @@
 
 Remove either folder to uninstall that plugin. Stop Games import/enrichment/sitemap cron jobs before removing Games. Header links disappear automatically, public adapters return 404, and core blog/settings pages continue working. Existing game demo blocks show their unavailable state when Games is absent.
 
-Storage is deliberately retained for reinstall: `games.sqlite`, `odds-api.sqlite` , `sports-registry.sqlite` and `sports-livescore.sqlite` remain under the existing storage directory or `APP_STORAGE_DIR`. Removing plugin code does not erase your catalogue, credentials or layouts. Back up storage separately.
+Plugin data stays in the configured database when you remove code. SQLite stores it in `games.sqlite`, `odds-api.sqlite`, `sports-registry.sqlite`, and `sports-livescore.sqlite` under the storage directory. MySQL stores it in the configured application database. See [database configuration](/admin/ARCHITECTURE.md#database-configuration).
 
 Deploy the root `.htaccess` with the folders and adapters: it protects plugin internals and preserves legacy admin URLs and `/odds-api/` asset URLs. Existing public API paths and iframe IDs are unchanged.
 

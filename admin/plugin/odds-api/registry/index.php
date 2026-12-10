@@ -29,11 +29,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'sync_odds_sports') {
             $syncStats = sports_registry_sync_odds_sports();
             $notice = sprintf(
-                'Synced sports from The Odds API: %d categories created, %d updated; %d tournaments created, %d updated.',
+                'Synced sports from The Odds API: %d categories created, %d updated; %d tournaments created, %d updated, %d disabled because they are absent from /v4/sports/.',
                 $syncStats['categories_created'],
                 $syncStats['categories_updated'],
                 $syncStats['tournaments_created'],
-                $syncStats['tournaments_updated']
+                $syncStats['tournaments_updated'],
+                $syncStats['tournaments_disabled']
             );
             $syncDetails = $syncStats;
             csrf_rotate();
@@ -225,7 +226,7 @@ require __DIR__ . '/../../../partials/support-head.php';
     <?= csrf_input() ?>
     <input type="hidden" name="action" value="save_keys">
     <p style="font-weight:700;font-size:1.1rem;margin:0 0 8px;">API Configuration</p>
-    <p style="font-size:0.85rem;color:var(--text-muted);">Stored securely server-side in SQLite. Never exposed publicly or to client browsers.</p>
+    <p style="font-size:0.85rem;color:var(--text-muted);">Stored on the server and kept private.</p>
     <p><label><strong>The Odds API Key</strong> (Primary Source)<br><input type="password" name="odds_api_key" value="<?= h($oddsKey) ?>" maxlength="256" style="width:100%;box-sizing:border-box;" placeholder="Enter The Odds API key"></label><br><small style="color:var(--text-muted);">Used for /v4/sports/ and /v4/sports/{sport}/participants.</small></p>
     <p><label><strong>API-Sports.io Key</strong> (Secondary Image Enrichment Only)<br><input type="password" name="api_sports_key" value="<?= h($apiSportsKey) ?>" maxlength="256" style="width:100%;box-sizing:border-box;" placeholder="Enter API-Sports.io key (optional)"></label><br><small style="color:var(--text-muted);">Used only to fetch club badges/logos for existing participants.</small></p>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:20px;">

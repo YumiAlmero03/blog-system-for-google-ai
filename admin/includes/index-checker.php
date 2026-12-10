@@ -5,6 +5,34 @@ require_once __DIR__ . '/index-checker-client.php';
 function index_checker_pdo(): PDO
 {
     $pdo=blogs_pdo();
+    if (app_db_is_mysql($pdo)) {
+        app_mysql_schema($pdo, 'index-checker', static function (PDO $pdo): void {
+            $options = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin';
+            $pdo->exec('CREATE TABLE IF NOT EXISTS index_checks (
+                id BIGINT PRIMARY KEY AUTO_INCREMENT, url VARBINARY(3072) NOT NULL UNIQUE, sitemap_url TEXT NOT NULL,
+                content_type VARCHAR(16) NOT NULL, in_sitemap INTEGER NOT NULL DEFAULT 1, queued INTEGER NOT NULL DEFAULT 0,
+                check_status VARCHAR(64) NOT NULL DEFAULT "Pending", coverage_state TEXT NOT NULL DEFAULT (""), verdict TEXT NOT NULL DEFAULT (""),
+                indexing_state TEXT NOT NULL DEFAULT (""), robots_state TEXT NOT NULL DEFAULT (""), last_crawl_at TEXT NOT NULL DEFAULT (""),
+                google_canonical TEXT NOT NULL DEFAULT (""), user_canonical TEXT NOT NULL DEFAULT (""),
+                last_checked_at BIGINT, next_check_at BIGINT NOT NULL DEFAULT 0, error_message TEXT NOT NULL DEFAULT (""),
+                failures INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+                google_submitted_at BIGINT, google_submit_status TEXT NOT NULL DEFAULT (""),
+                INDEX index_checks_due (in_sitemap,next_check_at)
+            )' . $options);
+            $pdo->exec('CREATE TABLE IF NOT EXISTS index_check_attempts (
+                id BIGINT PRIMARY KEY AUTO_INCREMENT, property VARBINARY(3064) NOT NULL, attempted_at BIGINT NOT NULL,
+                INDEX index_attempt_quota (property,attempted_at)
+            )' . $options);
+            $pdo->exec('CREATE TABLE IF NOT EXISTS index_check_runs (
+                id BIGINT PRIMARY KEY AUTO_INCREMENT, started_at BIGINT NOT NULL, finished_at BIGINT,
+                processed INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL
+            )' . $options);
+            $pdo->exec('CREATE TABLE IF NOT EXISTS index_check_limits (
+                property VARBINARY(3064) PRIMARY KEY, blocked_until BIGINT NOT NULL DEFAULT 0
+            )' . $options);
+        });
+        return $pdo;
+    }
     $pdo->exec('CREATE TABLE IF NOT EXISTS index_checks (
         id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL UNIQUE, sitemap_url TEXT NOT NULL,
         content_type TEXT NOT NULL, in_sitemap INTEGER NOT NULL DEFAULT 1, queued INTEGER NOT NULL DEFAULT 0,
@@ -36,7 +64,7 @@ function index_checker_type(string $url): string
 // A single grouped eligibility snapshot protects against outdated sitemap files.
 function index_checker_eligible_sets(PDO $pdo): array
 {
-    $games=function_exists('games_storage_attach') ? $pdo->query('SELECT DISTINCT slug FROM games WHERE '.game_public_eligibility_sql())->fetchAll(PDO::FETCH_COLUMN) : [];
+    $games=function_exists('games_storage_attach') ? $pdo->query('SELECT DISTINCT slug FROM games WHERE '.game_public_eligibility_sql('games', $pdo))->fetchAll(PDO::FETCH_COLUMN) : [];
     $stmt=$pdo->prepare('SELECT slug FROM blog_posts WHERE '.blog_public_visibility_sql()); $stmt->execute([':visibility_now'=>time()]);
     return ['game'=>array_fill_keys($games,true),'blog'=>array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN),true)];
 }
@@ -129,22 +157,23 @@ function index_checker_due(PDO $pdo,int $limit,int $now): array
 function index_checker_reserve(PDO $pdo,array $config,int $now): bool
 {
     // Atomic accounting even if another worker reaches this helper outside the cron lock.
-    $pdo->exec('BEGIN IMMEDIATE');
+    app_db_begin_write($pdo);
     try {
         $stmt=$pdo->prepare('SELECT blocked_until FROM index_check_limits WHERE property=?'); $stmt->execute([$config['property']]);
         $blocked=(int)$stmt->fetchColumn();
         $stmt=$pdo->prepare('SELECT COUNT(*) AS daily,COALESCE(SUM(attempted_at>?),0) AS minute FROM index_check_attempts WHERE property=? AND attempted_at>?');
         $stmt->execute([$now-60,$config['property'],$now-86400]); $used=$stmt->fetch();
-        if ($blocked>$now || (int)$used['daily']>=$config['daily'] || (int)$used['minute']>=$config['minute']) { $pdo->exec('COMMIT'); return false; }
+        if ($blocked>$now || (int)$used['daily']>=$config['daily'] || (int)$used['minute']>=$config['minute']) { app_db_commit_write($pdo); return false; }
         $pdo->prepare('INSERT INTO index_check_attempts(property,attempted_at) VALUES(?,?)')->execute([$config['property'],$now]);
         $pdo->prepare('DELETE FROM index_check_attempts WHERE attempted_at<?')->execute([$now-172800]);
-        $pdo->exec('COMMIT'); return true;
-    } catch (Throwable $e) { $pdo->exec('ROLLBACK'); throw $e; }
+        app_db_commit_write($pdo); return true;
+    } catch (Throwable $e) { app_db_rollback_write($pdo); throw $e; }
 }
 
 function index_checker_block(PDO $pdo,string $property,int $until): void
 {
-    $pdo->prepare('INSERT INTO index_check_limits(property,blocked_until) VALUES(?,?) ON CONFLICT(property) DO UPDATE SET blocked_until=MAX(blocked_until,excluded.blocked_until)')->execute([$property,$until]);
+    $maximum = app_db_is_mysql($pdo) ? 'GREATEST' : 'MAX';
+    $pdo->prepare("INSERT INTO index_check_limits(property,blocked_until) VALUES(?,?) ON CONFLICT(property) DO UPDATE SET blocked_until=$maximum(blocked_until,excluded.blocked_until)")->execute([$property,$until]);
 }
 
 function index_checker_result(PDO $pdo,array $row,array $response,array $config,int $now): string
@@ -240,7 +269,9 @@ function index_checker_run(PDO $pdo,array $config,?callable $fetch = null,?calla
             $pause();
         }
         $pdo->prepare('UPDATE index_check_runs SET finished_at=?,processed=?,state=? WHERE id=?')->execute([time(),$processed,$state,$runId]);
-        $pdo->exec('DELETE FROM index_check_runs WHERE id NOT IN (SELECT id FROM index_check_runs ORDER BY id DESC LIMIT 90)');
+        $pdo->exec('DELETE FROM index_check_runs WHERE id < (
+            SELECT id FROM (SELECT id FROM index_check_runs ORDER BY id DESC LIMIT 1 OFFSET 89) AS oldest_retained
+        )');
         error_log('Index Checker: run ended; processed '.$processed.'; '.$state.'.');
         return ['state'=>$state,'sitemap_urls'=>count($urls),'processed'=>$processed];
     } catch (Throwable $error) {

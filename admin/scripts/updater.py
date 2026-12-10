@@ -206,6 +206,13 @@ def install(args):
     php = shutil.which(args.php)
     if not php:
         raise RuntimeError('PHP CLI not found. Pass --php /path/to/php.')
+    driver = php_run(php, root, '''
+        require "admin/includes/blog-storage.php";
+        $driver = function_exists("env_value") ? env_value("DB_TYPE") : getenv("DB_TYPE");
+        echo strtolower(trim((string) $driver));
+    ''')
+    if driver not in ('', 'sqlite'):
+        raise RuntimeError('This updater requires SQLite. For MySQL, deploy the source files and back up MySQL separately.')
     php_run(php, root, "if (PHP_VERSION_ID < 80100 || !extension_loaded('pdo_sqlite')) { fwrite(STDERR, 'PHP 8.1+ with pdo_sqlite required.'); exit(1); }")
     # Resolve the current server's storage configuration without initializing/migrating it.
     db = Path(php_run(php, root, 'require "admin/includes/blog-storage.php"; echo blogs_db_path();'))

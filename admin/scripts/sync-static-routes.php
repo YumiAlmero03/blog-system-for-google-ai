@@ -63,10 +63,10 @@ $routes = [
     'vip',
 ];
 
-if (is_file($dbPath)) {
+if (app_database_driver() === 'mysql' || is_file($dbPath)) {
     $pdo = blogs_pdo();
 
-    foreach (function_exists('games_storage_attach') ? $pdo->query('SELECT slug FROM games WHERE ' . game_public_eligibility_sql()) : [] as $row) {
+    foreach (function_exists('games_storage_attach') ? $pdo->query('SELECT slug FROM games WHERE ' . game_public_eligibility_sql('games', $pdo)) : [] as $row) {
         $slug = route_sync_clean_slug($row['slug'] ?? '');
         if ($slug !== '') {
             $routes[] = 'games/' . $slug;

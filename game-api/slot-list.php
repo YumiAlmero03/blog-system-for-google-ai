@@ -11,7 +11,7 @@ const SLOT_LIST_CACHE_TTL = 60;
 
 function slot_list_cache_dir(): string
 {
-    return blog_storage_dir() . '/api-cache';
+    return blog_api_cache_dir();
 }
 
 function slot_list_param(string $key): ?string
@@ -197,14 +197,15 @@ try {
         exit;
     }
 
+    $pdo = blogs_pdo();
     $where = [
         'published = :published',
-        game_public_eligibility_sql(),
+        game_public_eligibility_sql('games', $pdo),
     ];
     $params = [':published' => $published];
 
     if ($search !== '') {
-        $where[] = '(name LIKE :search OR slug LIKE :search OR provider LIKE :search OR type LIKE :search)';
+        $where[] = '(LOWER(name) LIKE LOWER(:search) OR LOWER(slug) LIKE LOWER(:search) OR LOWER(provider) LIKE LOWER(:search) OR LOWER(type) LIKE LOWER(:search))';
         $params[':search'] = '%' . $search . '%';
     }
     if ($provider !== '') {
@@ -238,8 +239,7 @@ try {
     }
 
     $whereSql = 'WHERE ' . implode(' AND ', $where);
-    $orderSql = $random ? 'RANDOM()' : slot_list_sort($sort);
-    $pdo = blogs_pdo();
+    $orderSql = $random ? (app_db_is_mysql($pdo) ? 'RAND()' : 'RANDOM()') : slot_list_sort($sort);
     $countStmt = $pdo->prepare("SELECT COUNT(*) FROM games {$whereSql}");
     foreach ($params as $key => $value) {
         $countStmt->bindValue($key, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);

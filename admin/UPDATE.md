@@ -2,6 +2,8 @@
 
 This project deploys updates with a generated ZIP and updater pair. The server does not need Git, and the ZIP must be installed by `updater.py`; do not extract it manually.
 
+The two-file updater and `admin/update.sh` require SQLite. For a MySQL deployment, back up the MySQL database with your server's database tools and deploy the application source while preserving `admin/.env` and runtime storage. See [database configuration](/admin/ARCHITECTURE.md#database-configuration).
+
 ## Before starting
 
 1. Finish and test the changes locally.

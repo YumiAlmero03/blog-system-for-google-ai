@@ -1,5 +1,5 @@
 /**
- * Checks sports iframe images, fallbacks, saved columns, borders, and responsive layouts.
+ * Checks sports iframe images, fallbacks, saved columns, responsive layouts, and Jade colors.
  *
  * Seeds temporary sports fixtures and starts a local PHP server plus headless Chrome. Requires
  * PHP, Chrome/Chromium (CHROME_BINARY), and localhost listeners; site configuration loads from
@@ -9,6 +9,7 @@
  * A successful run prints a pass message; failed assertions exit with an error.
  */
 const fs=require('fs'),path=require('path'),os=require('os');
+const assert=require('node:assert/strict');
 const {spawn,spawnSync}=require('child_process');
 const root=path.resolve(__dirname,'../..');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sports-iframe-'));
@@ -33,6 +34,8 @@ sports_images_record('tournament',$t,'saved','/uploads/sports/fixture.png',['sou
 $layout=[];
 foreach(['sport','home_team','away_team'] as $source)$layout[]=['id'=>$source,'type'=>'image','path'=>'$.'.$source,'label'=>$source,'image_source'=>$source,'section'=>$source==='sport'?'title':'loop','width'=>'48px'];
 $layout[]=['id'=>'unknown','type'=>'image','path'=>'$.unknown','label'=>'Unknown team','image_source'=>'team','section'=>'loop'];
+$layout[]=['id'=>'team-label','type'=>'field','path'=>'$.home_team','label'=>'Home team'];
+$layout[]=['id'=>'odds-button','type'=>'button','path'=>'','label'=>'View odds','style'=>'brand','url'=>'#odds'];
 $data=sports_api_project([(object)['sport_key'=>'basketball_nba','home_team'=>'Home Team','away_team'=>'Away Team','unknown'=>'Unknown Team']],$layout,1,0,'basketball_nba');
 file_put_contents(__DIR__.'/response.json',json_encode(['ok'=>true,'enabled'=>true,'title'=>'NBA','updatedAt'=>gmdate('c')]+$data));
 `;
@@ -46,8 +49,14 @@ const timer=setInterval(async ()=>{
  const imgs=[...document.querySelectorAll('img.api-img')];
  if(imgs.length===4 && imgs.every(img=>img.complete)) {
   clearInterval(timer);
-  const ok=imgs.every(img=>img.naturalWidth>0 && new URL(img.src).origin===location.origin);
+  const ok=imgs.every(img=>img.naturalWidth>0 && img.clientWidth>0 && img.clientHeight>0 && new URL(img.src).origin===location.origin);
   if (!ok) { document.querySelector('#test-result').textContent='FAIL: image did not load'; return; }
+  const images=imgs.map(img=>[new URL(img.src).pathname,img.clientWidth,img.clientHeight]);
+  const colors={
+   body:getComputedStyle(document.body).backgroundColor,
+   label:getComputedStyle(document.querySelector('#events .api-label')).color,
+   button:getComputedStyle(document.querySelector('#events .primary-emerald-button')).backgroundColor,
+  };
   const {renderLayout}=await import('/admin/plugin/odds-api/public/render.js');
   const fixture=document.createElement('div');
   fixture.style.width='1000px';document.body.append(fixture);
@@ -59,6 +68,7 @@ const timer=setInterval(async ()=>{
   const desktop=getComputedStyle(grid).gridTemplateColumns.split(' ').length===2;
   const widths=fields.length===4 && Math.abs(fields[0].getBoundingClientRect().top-fields[1].getBoundingClientRect().top)<1;
   const borders=[...fixture.querySelectorAll('.api-loop')].every(n=>parseFloat(getComputedStyle(n).borderTopWidth)>0);
+  const geometry=[...fixture.querySelectorAll('.api-grid,.api-card,.api-container-row,.api-field,.api-loop')].map(node=>[node.offsetLeft,node.offsetTop,node.offsetWidth,node.offsetHeight]);
   fixture.style.width='600px';
   const stacked=getComputedStyle(grid).gridTemplateColumns.split(' ').length===1
     && fields[1].getBoundingClientRect().top>fields[0].getBoundingClientRect().top
@@ -66,13 +76,13 @@ const timer=setInterval(async ()=>{
   fixture.style.width='320px';
   const mobile=getComputedStyle(grid).gridTemplateColumns.split(' ').length===1;
   const passed=desktop&&widths&&borders&&mobile&&stacked;
-  document.querySelector('#test-result').textContent=passed?'PASS: image fallbacks, saved columns, fractional rows, loop borders and responsive grids':'FAIL: layout '+JSON.stringify({desktop,widths,borders,mobile,stacked});
+  document.querySelector('#test-result').textContent=passed?JSON.stringify({images,colors,geometry}):'FAIL: layout '+JSON.stringify({desktop,widths,borders,mobile,stacked});
  } else if(++tries>50) { clearInterval(timer);document.querySelector('#test-result').textContent='FAIL: expected four images; got '+imgs.length; }
 },100);
 `);
 fs.writeFileSync(path.join(temp,'router.php'),`<?php
 $path=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH);
-if($path==='/api/sports-layout.php'){header('Content-Type:application/json');readfile(__DIR__.'/response.json');exit;}
+if($path==='/odds-api/sports-layout.php'){header('Content-Type:application/json');readfile(__DIR__.'/response.json');exit;}
 if($path==='/uploads/sports/fixture.png'||$path==='/uploads/blogs/site-default-abcdef.png'){header('Content-Type:image/png');readfile(__DIR__.'/fixture.png');exit;}
 if($path==='/assert.js'){header('Content-Type:text/javascript');readfile(__DIR__.'/assert.js');exit;}
 if($path==='/odds-api/'){
@@ -82,11 +92,29 @@ if($path==='/odds-api/'){
 return false;
 `);
 const server=spawn(php,['-S','127.0.0.1:'+port,'-t',root,path.join(temp,'router.php')],{stdio:'ignore'});
+function checkBrowser(theme){
+ const url='http://127.0.0.1:'+port+'/odds-api/?iframe=1'+(theme?'&theme='+theme:'');
+ const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--no-default-browser-check','--user-data-dir='+path.join(temp,'chrome-'+(theme||'default')),'--dump-dom','--virtual-time-budget=7000',url],{encoding:'utf8',timeout:30000,maxBuffer:2e6});
+ const match=result.stdout?.match(/<div id="test-result">([\s\S]*?)<\/div>/);
+ assert.ok(match?.[1]?.startsWith('{'),match?.[1]||result.error||result.stderr?.slice(-1000)||'Browser failed');
+ return JSON.parse(match[1]);
+}
 setTimeout(()=>{
  try {
-  const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--no-default-browser-check','--user-data-dir='+path.join(temp,'chrome'),'--dump-dom','--virtual-time-budget=7000','http://127.0.0.1:'+port+'/odds-api/'],{encoding:'utf8',timeout:30000,maxBuffer:2e6});
-  const match=result.stdout?.match(/<div id="test-result">([\s\S]*?)<\/div>/);
-  console.log(match?.[1]||result.error||result.stderr?.slice(-1000)||'Browser failed');
-  if(!match?.[1]?.startsWith('PASS:'))process.exitCode=1;
+  const standard=checkBrowser('');
+  const jade=checkBrowser('jade');
+  assert.deepEqual(standard.images.map(([src])=>src),[
+   '/uploads/sports/fixture.png',
+   '/uploads/sports/fixture.png',
+   '/uploads/blogs/site-default-abcdef.png',
+   '/uploads/blogs/site-default-abcdef.png',
+  ],'The saved logos and fallback images load at their expected paths');
+  assert.deepEqual(jade.images,standard.images,'Theme preserves saved image sources and dimensions');
+  assert.deepEqual(jade.geometry,standard.geometry,'Theme preserves card, grid, and loop geometry');
+  assert.equal(standard.colors.body,'rgb(7, 18, 14)','Default embed keeps its body color');
+  assert.equal(standard.colors.button,'rgb(1, 98, 66)','Default embed keeps its button color');
+  assert.notEqual(standard.colors.label,jade.colors.label,'Jade label colors are opt-in');
+  assert.deepEqual(jade.colors,{body:'rgb(255, 255, 255)',label:'rgb(74, 98, 48)',button:'rgb(92, 118, 62)'});
+  console.log('PASS: image fallbacks, saved columns, responsive layouts, and opt-in Jade colors');
  }finally{server.kill();setTimeout(()=>fs.rmSync(temp,{recursive:true,force:true}),500);}
 },700);

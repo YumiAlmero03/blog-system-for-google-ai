@@ -4,6 +4,24 @@ require_once __DIR__ . '/blog-storage.php';
 
 function indexing_schema(PDO $pdo): void
 {
+    if (app_db_is_mysql($pdo)) {
+        app_mysql_schema($pdo, 'indexing-queue', static function (PDO $pdo): void {
+            $options = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin';
+            $url = 'url VARBINARY(3072) PRIMARY KEY';
+            $event = 'kind VARCHAR(16) NOT NULL, removed INTEGER NOT NULL, version VARCHAR(64) NOT NULL';
+            $retry = 'attempts INTEGER NOT NULL DEFAULT 0, next_at BIGINT NOT NULL DEFAULT 0';
+            $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_public_urls ($url, kind VARCHAR(16) NOT NULL, fingerprint VARCHAR(64) NOT NULL)" . $options);
+            $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_notifications ($url, $event, $retry, INDEX indexing_notifications_due (next_at))" . $options);
+            $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_google_events ($url, $event)" . $options);
+            $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_jobs (name VARCHAR(191) PRIMARY KEY, version VARCHAR(64) NOT NULL, $retry)" . $options);
+            $pdo->exec("CREATE TABLE IF NOT EXISTS google_indexing_attempts (
+                id BIGINT PRIMARY KEY AUTO_INCREMENT, url TEXT NOT NULL, type VARCHAR(16) NOT NULL,
+                status_code INTEGER NOT NULL, attempted_at BIGINT NOT NULL, INDEX google_indexing_attempts_time (attempted_at)
+            )" . $options);
+            $pdo->exec("CREATE TABLE IF NOT EXISTS google_indexing_queue ($url, $event, $retry, INDEX google_indexing_queue_due (next_at))" . $options);
+        });
+        return;
+    }
     $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_public_urls (url TEXT PRIMARY KEY, kind TEXT NOT NULL, fingerprint TEXT NOT NULL)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_notifications (url TEXT PRIMARY KEY, kind TEXT NOT NULL, removed INTEGER NOT NULL, version TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0)");
     $pdo->exec("CREATE TABLE IF NOT EXISTS indexing_google_events (url TEXT PRIMARY KEY, kind TEXT NOT NULL, removed INTEGER NOT NULL, version TEXT NOT NULL)");
@@ -23,7 +41,7 @@ function indexing_reconcile(PDO $pdo, string $kind): int
     if ($own) $pdo->beginTransaction();
     try {
         if ($kind === 'game') {
-            $rows = $pdo->query('SELECT slug,name,short_description,long_description,updated_at FROM games WHERE '.game_public_eligibility_sql().' ORDER BY id');
+            $rows = $pdo->query('SELECT slug,name,short_description,long_description,updated_at FROM games WHERE '.game_public_eligibility_sql('games', $pdo).' ORDER BY id');
         } elseif ($kind === 'blog') {
             $stmt=$pdo->prepare('SELECT slug,title,content,excerpt,featured_image,updated_at FROM blog_posts WHERE '.blog_public_visibility_sql());
             $stmt->execute([':visibility_now'=>time()]); $rows=$stmt;
@@ -153,7 +171,7 @@ function indexing_google_queue_unindexed(PDO $pdo, ?int $limit = null, ?int $now
     if ($pdo->query("SELECT 1 FROM indexing_jobs WHERE name='google-indexing-cooldown' AND next_at>" . $now)->fetchColumn()) {
         return 0;
     }
-    $hasTable = $pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_checks'")->fetchColumn();
+    $hasTable = app_db_has_table($pdo, 'index_checks');
     if (!$hasTable) {
         return 0;
     }
@@ -552,7 +570,7 @@ function indexing_automation_status(PDO $pdo): array
     $indexnowCooldown = $pdo->query("SELECT next_at FROM indexing_jobs WHERE name='indexnow-cooldown' AND next_at>" . $now)->fetchColumn();
 
     $unsubmittedUnindexed = 0;
-    if ($pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_checks'")->fetchColumn()) {
+    if (app_db_has_table($pdo, 'index_checks')) {
         $unsubmittedUnindexed = (int) $pdo->query("
             SELECT COUNT(*) FROM index_checks
             WHERE in_sitemap = 1

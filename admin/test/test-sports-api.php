@@ -95,27 +95,28 @@ try{
     $projOutrights = sports_api_project($rawFeed,$valOutrights,1,0,'basketball_nba_championship_winner');
     $outItem = $projOutrights['records'][0]['blocks'][0]['items'][0]['blocks'][0]['blocks'];
     check($outItem[0]['value']==='Thunder'&&$outItem[1]['label']==='3.4','Outrights loop container children project relative values');
-    $on=sports_category_save(['name'=>'Visible sport','slug'=>'visible','enabled'=>1]);
+    $on=sports_category_save(['name'=>'Basketball','slug'=>'basketball','enabled'=>1]);
     $off=sports_category_save(['name'=>'Hidden sport','slug'=>'hidden','enabled'=>0]);
+    $categoryLayoutIds=[];
     foreach ([['visible_on',$on,1],['visible_off',$on,0],['hidden_on',$off,1],['hidden_off',$off,0]] as [$key,$cat,$enabled]) {
         tournament_save(['sports_category_id'=>$cat['id'],'title'=>$key,'odds_sport_key'=>$key,'enabled'=>$enabled,'active'=>1]);
-        sports_api_save(array_replace($inputPlain,['id'=>0,'sport'=>$key,'enabled'=>'1']));
+        $categoryLayoutIds[$key]=sports_api_save(array_replace($inputPlain,['id'=>0,'sport'=>$key,'enabled'=>'1']));
     }
     tournament_save(['sports_category_id'=>$on['id'],'title'=>'No layout','odds_sport_key'=>'visible_no_layout','enabled'=>1,'active'=>1]);
     $emptyCategory=sports_category_save(['name'=>'Without layouts','slug'=>'without_layouts','enabled'=>1]);
     tournament_save(['sports_category_id'=>$emptyCategory['id'],'title'=>'No saved layouts','odds_sport_key'=>'empty_no_layout','enabled'=>1,'active'=>1]);
     $tree=sports_api_tree();
     check(array_column($tree['layouts'],'sport')===['visible_on'],'Only category-on/tournament-on layouts are public');
-    check($tree['total_categories']===1 && $tree['total_tournaments']===1 && $tree['total_layouts']===1,'Tree totals match eligible entries');
-    check(array_column($tree['categories'][0]['tournaments'],'odds_sport_key')===['visible_on'],'Enabled tournaments without layouts are excluded');
-    check(sports_api_tree(['sport'=>'visible_no_layout'])['total_tournaments']===0,'Sport filter cannot reveal a tournament without layouts');
+    check($tree['total_categories']===2 && $tree['total_tournaments']===3 && $tree['total_layouts']===1,'Tree totals include approved tournaments without layouts');
+    check(in_array('visible_no_layout',array_column($tree['categories'][0]['tournaments'],'odds_sport_key'),true),'Enabled registry tournaments appear even without a saved layout');
+    check(sports_api_tree(['sport'=>'visible_no_layout'])['total_tournaments']===1,'Sport filter includes approved tournaments without layouts');
     $emptyTree=sports_api_tree(['category'=>$emptyCategory['id'],'include_empty_categories'=>true]);
-    check($emptyTree['total_categories']===1 && $emptyTree['total_tournaments']===0,'Explicit empty-category option preserves category but excludes layout-free tournaments');
+    check($emptyTree['total_categories']===1 && $emptyTree['total_tournaments']===1,'Registry tournament appears in category even before a layout is saved');
     check(sports_api_tree(['category'=>'hidden'])['total_layouts']===0,'Disabled category filter cannot leak layouts');
     check(sports_api_tree(['sport'=>'visible_off'])['total_layouts']===0,'Disabled tournament filter cannot leak layouts');
-    sports_registry_pdo()->exec("UPDATE sports_categories SET enabled=0 WHERE slug='visible'");
+    sports_registry_pdo()->exec("UPDATE sports_categories SET enabled=0 WHERE slug='basketball'");
     check(sports_api_tree()['total_layouts']===0,'Category toggle takes effect immediately');
-    sports_registry_pdo()->exec("UPDATE sports_categories SET enabled=1 WHERE slug='visible'");
+    sports_registry_pdo()->exec("UPDATE sports_categories SET enabled=1 WHERE slug='basketball'");
     check(sports_api_tree()['total_layouts']===1,'Re-enabling restores eligible layouts');
     sports_registry_pdo()->exec("UPDATE tournaments SET active=0 WHERE odds_sport_key='visible_on'");
     check(sports_api_tree(['only_active'=>true])['total_layouts']===0,'Active-season filter also applies to flat layouts');
@@ -124,14 +125,75 @@ try{
     check(sports_api_tree(['only_enabled_layouts'=>true])['total_layouts']===1,'Disabled layouts excluded in public listing mode');
     $visibleLayoutId=sports_api_tree(['only_enabled_layouts'=>true])['layouts'][0]['id'];
     sports_api_pdo()->prepare('UPDATE iframes SET enabled=0 WHERE id=?')->execute([$visibleLayoutId]);
-    check(sports_api_tree(['only_enabled_layouts'=>true])['total_tournaments']===0,'Last enabled layout switched off removes tournament');
+    $noLayoutsTree=sports_api_tree(['only_enabled_layouts'=>true]);
+    check($noLayoutsTree['total_layouts']===0 && $noLayoutsTree['total_tournaments']===3,'Switching off layouts leaves approved registry tournaments listed');
     sports_api_pdo()->prepare('UPDATE iframes SET enabled=1 WHERE id=?')->execute([$visibleLayoutId]);
-    $runner='$_SERVER["REQUEST_METHOD"]="GET"; $_GET=["all"=>"1","include_disabled"=>"1","view"=>"layouts"]; require '.var_export(dirname(__DIR__,2).'/odds-api/sports.php',true).';';
-    $process=proc_open([PHP_BINARY,'-r',$runner],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
-    $body=stream_get_contents($pipes[1]);$error=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
-    check(proc_close($process)===0 && $error==='','Public sports adapter runs');
-    $response=json_decode($body,true,512,JSON_THROW_ON_ERROR);
-    check(array_column($response['layouts'],'sport')===['visible_on'],'Public query flags cannot bypass status switches');
+    sports_api_pdo()->prepare("UPDATE iframes SET sport='visible_on',enabled=1 WHERE id=1")->execute();
+    $publicSports = static function (array $query = []): array {
+        $runner = '$_SERVER["REQUEST_METHOD"] = "GET"; $_GET = ' . var_export($query, true)
+            . '; require ' . var_export(dirname(__DIR__, 2) . '/odds-api/sports.php', true) . ';';
+        $process = proc_open([PHP_BINARY, '-r', $runner], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $body = stream_get_contents($pipes[1]);
+        $error = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        check(proc_close($process) === 0 && $error === '', 'Public sports adapter runs');
+        return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    };
+    $inactiveResponse = $publicSports();
+    check($inactiveResponse['total_tournaments'] === 2 && $inactiveResponse['total_layouts'] === 0, 'Public API excludes inactive tournaments and their layouts by default');
+    $inactiveFilter = $publicSports(['sport' => 'visible_on', 'active' => '0', 'only_active' => '0', 'all' => '1', 'include_disabled' => '1']);
+    check($inactiveFilter['total_tournaments'] === 0 && $inactiveFilter['total_layouts'] === 0, 'Public query parameters cannot expose an inactive tournament');
+    sports_registry_pdo()->exec("UPDATE tournaments SET active=1 WHERE odds_sport_key='visible_on'");
+    $response = $publicSports(['all' => '1', 'include_disabled' => '1']);
+    check(in_array(1,array_column($response['layouts'],'id'),true)&&in_array($categoryLayoutIds['visible_on'],array_column($response['layouts'],'id'),true),'Public API displays all approved tournaments and their saved layouts');
+    $publicTournaments=$response['categories'][0]['tournaments'];
+    check(in_array('visible_no_layout',array_column($publicTournaments,'odds_sport_key'),true),'Public API includes approved tournaments without layouts');
+    $publicVisibleTournament=array_values(array_filter($publicTournaments,fn($tournament)=>$tournament['odds_sport_key']==='visible_on'))[0]??null;
+    check($publicVisibleTournament!==null&&in_array(1,array_column($publicVisibleTournament['layouts'],'id'),true),'Nested API data includes all layouts for an approved tournament');
+    sports_registry_pdo()->exec("UPDATE tournaments SET active=0 WHERE odds_sport_key='visible_on'");
+    sports_api_pdo()->exec("UPDATE iframes SET sport='UNKNOWN_SPORT' WHERE id=1");
+    check(!in_array(1,array_column(sports_api_tree(['only_enabled'=>true,'only_enabled_layouts'=>true])['layouts'],'id'),true),'Layout with unknown sports key is omitted from public tree');
+    sports_api_pdo()->exec("UPDATE iframes SET sport='' WHERE id=1");
+    check(!in_array(1,array_column(sports_api_tree(['only_enabled'=>true,'only_enabled_layouts'=>true])['layouts'],'id'),true),'Layout with empty sports key is omitted from public tree');
+    sports_api_pdo()->exec("UPDATE iframes SET sport='visible_on' WHERE id=1");
+    tournament_save(['sports_category_id'=>$on['id'],'title'=>'Visible peer','odds_sport_key'=>'visible_peer','enabled'=>1,'active'=>1]);
+    $peerId=sports_api_save(array_replace($inputPlain,['id'=>0,'name'=>'Visible peer feed','sport'=>'visible_peer','markets'=>'h2h','api_url'=>'https://example.com/peer']));
+    tournament_save(['sports_category_id'=>$on['id'],'title'=>'Visible outrights','odds_sport_key'=>'visible_winner','enabled'=>1,'active'=>1,'has_outrights'=>1]);
+    $outrightsId=sports_api_save(array_replace($inputPlain,['id'=>0,'name'=>'Visible outrights feed','sport'=>'visible_winner','markets'=>'outrights','api_url'=>'https://example.com/outrights']));
+    tournament_save(['sports_category_id'=>$off['id'],'title'=>'Hidden peer','odds_sport_key'=>'hidden_peer','enabled'=>1,'active'=>1]);
+    $otherCategoryId=sports_api_save(array_replace($inputPlain,['id'=>0,'name'=>'Hidden peer feed','sport'=>'hidden_peer','markets'=>'h2h','api_url'=>'https://example.com/hidden']));
+    $initialOutrightsLayout=sports_api_get($outrightsId)['layout_config'];
+    $initialOtherCategoryLayout=sports_api_get($otherCategoryId)['layout_config'];
+    $sharedLayout=sports_api_validate_layout([field('shared-title','$.title','title')]);
+    $templateInput=array_replace($inputPlain,[
+        'id'=>$categoryLayoutIds['visible_on'],
+        'sport'=>'visible_on',
+        'layout_config'=>$sharedLayout,
+        'markets'=>'h2h',
+    ]);
+    sports_api_save($templateInput);
+    $peer=sports_api_get($peerId);
+    check($peer['layout_config']===$sharedLayout,'Category layout edits propagate to sibling tournament feeds');
+    check($peer['sport']==='visible_peer'&&$peer['markets']==='h2h'&&$peer['api_url']==='https://example.com/peer','Category layout propagation preserves each feed configuration');
+    check(sports_api_get($outrightsId)['layout_config']===$initialOutrightsLayout,'Outrights layouts remain separate from tournament layouts');
+    check(sports_api_get($otherCategoryId)['layout_config']===$initialOtherCategoryLayout,'Category layout propagation does not cross sports categories');
+    $visibleGroups=sports_api_layout_groups();
+    $tournamentGroup=array_values(array_filter($visibleGroups,fn($group)=>$group['category']==='Basketball'&&$group['type']==='tournaments'))[0]??null;
+    $outrightsGroup=array_values(array_filter($visibleGroups,fn($group)=>$group['category']==='Basketball'&&$group['type']==='outrights'))[0]??null;
+    check($tournamentGroup!==null&&!in_array($categoryLayoutIds['visible_on'],$tournamentGroup['ids'],true)&&in_array($peerId,$tournamentGroup['ids'],true),'Category editor groups only active tournament feeds');
+    check($outrightsGroup!==null&&$outrightsGroup['ids']===[$outrightsId],'Category editor groups outrights separately');
+    $football=sports_category_save(['name'=>'Football','slug'=>'football','enabled'=>1]);
+    $soccer=sports_category_save(['name'=>'Soccer','slug'=>'soccer','enabled'=>1]);
+    tournament_save(['sports_category_id'=>$football['id'],'title'=>'Football league','odds_sport_key'=>'football_test_league','enabled'=>1,'active'=>1]);
+    $footballId=sports_api_save(array_replace($inputPlain,['id'=>0,'name'=>'Football feed','sport'=>'football_test_league','markets'=>'h2h','api_url'=>'https://example.com/football']));
+    tournament_save(['sports_category_id'=>$soccer['id'],'title'=>'Soccer league','odds_sport_key'=>'soccer_test_league','enabled'=>1,'active'=>1]);
+    $soccerId=sports_api_save(array_replace($inputPlain,['id'=>0,'name'=>'Soccer feed','sport'=>'soccer_test_league','markets'=>'h2h','api_url'=>'https://example.com/soccer']));
+    $footballLayout=sports_api_validate_layout([field('football-title','$.title','title')]);
+    sports_api_save(array_replace($inputPlain,['id'=>$footballId,'sport'=>'football_test_league','markets'=>'h2h','layout_config'=>$footballLayout]));
+    check(sports_api_get($soccerId)['layout_config']===$footballLayout,'Football and soccer categories share tournament layouts');
+    $footballSoccerGroup=array_values(array_filter(sports_api_layout_groups(),fn($group)=>$group['category']==='Football / Soccer'&&$group['type']==='tournaments'))[0]??null;
+    check($footballSoccerGroup!==null&&in_array($footballId,$footballSoccerGroup['ids'],true)&&in_array($soccerId,$footballSoccerGroup['ids'],true),'Football and soccer are shown as one category group');
     $export=sports_api_export_layouts([1,$visibleLayoutId]);
     check($export['format']==='sports-layouts' && count($export['layouts'])===2,'Export one or multiple saved layouts');
     check(!isset($export['layouts'][0]['id'],$export['layouts'][0]['enabled']),'Export excludes installation IDs and live state');
@@ -150,5 +212,58 @@ try{
     rejects(fn()=>sports_api_import_layouts('{"format":"sports-layouts","version":2,"layouts":[]}'),'Unknown export version rejected');
     sports_api_pdo()->prepare('UPDATE iframes SET api_url=? WHERE id=?')->execute(['https://example.com/feed?apiKey=private-test-key',$importIds[0]]);
     check(!str_contains(json_encode(sports_api_export_layouts([$importIds[0]])),'private-test-key'),'Export strips literal API credential query values');
+    $enabledCategories=sports_registry_pdo()->query('SELECT id FROM sports_categories WHERE enabled=1')->fetchAll(PDO::FETCH_COLUMN);
+    $rowsBeforeEmptyReset=(int)sports_api_pdo()->query('SELECT COUNT(*) FROM iframes')->fetchColumn();
+    sports_registry_pdo()->exec('UPDATE sports_categories SET enabled=0');
+    rejects(fn()=>sports_api_reset_saved_layouts(),'Reset refuses to delete layouts when no active registered sports exist');
+    check((int)sports_api_pdo()->query('SELECT COUNT(*) FROM iframes')->fetchColumn()===$rowsBeforeEmptyReset,'Empty reset preserves every existing saved row');
+    $restoreCategory=sports_registry_pdo()->prepare('UPDATE sports_categories SET enabled=1 WHERE id=?');
+    foreach($enabledCategories as $categoryId)$restoreCategory->execute([$categoryId]);
+    $activeTournaments=tournament_get_all(null,true,true,true);
+    $expectedTemplateCount=0;
+    foreach($activeTournaments as $tournament){
+        $expectedTemplateCount++;
+        if(!empty($tournament['has_outrights'])&&!preg_match('/(?:^|_)(?:outrights|championship_winner|winner)(?:_|$)/',(string)$tournament['odds_sport_key']))$expectedTemplateCount++;
+    }
+    check(sports_api_reset_saved_layouts()===$expectedTemplateCount,'Reset replaces saved layouts with blank feeds for active registered sports');
+    $freshRows=sports_api_pdo()->query('SELECT id,sport,markets,enabled,layout_config FROM iframes ORDER BY id')->fetchAll();
+    check(count($freshRows)===$expectedTemplateCount&&(int)$freshRows[0]['id']===1,'Reset creates a fresh default iframe row and removes every old row');
+    check(count(array_filter($freshRows,static fn(array $row):bool=>(int)$row['enabled']!==1||$row['layout_config']!=='[]'))===0,'Fresh sports feeds are enabled with empty visual designs');
+    $freshPairs=array_column(array_map(static fn(array $row):array=>['pair'=>$row['sport'].':'.$row['markets']],$freshRows),'pair');
+    foreach($activeTournaments as $tournament){
+        $sport=(string)$tournament['odds_sport_key'];
+        $isOutrightKey=preg_match('/(?:^|_)(?:outrights|championship_winner|winner)(?:_|$)/',$sport)===1;
+        check(in_array($sport.':'.($isOutrightKey?'outrights':'h2h'),$freshPairs,true),'Fresh active sport feed created for '.$sport);
+        if(!empty($tournament['has_outrights'])&&!$isOutrightKey)check(in_array($sport.':outrights',$freshPairs,true),'Fresh active outrights feed created for '.$sport);
+    }
+    $activeGroups=sports_api_layout_groups();
+    check(!in_array('Hidden sport',array_column($activeGroups,'category'),true),'Category editor excludes disabled sports categories');
+    tournament_save(['sports_category_id'=>$on['id'],'title'=>'New active feed','odds_sport_key'=>'basketball_new_active','enabled'=>1,'active'=>1]);
+    check(sports_api_ensure_active_layouts()===1,'Newly active registry sports get a blank feed automatically');
+    check((int)sports_api_pdo()->query("SELECT COUNT(*) FROM iframes WHERE sport='basketball_new_active'")->fetchColumn()===1,'New active feed becomes available to the category editor');
+    $firstSavedDesign=sports_api_validate_layout([field('first-title','$.title','title')]);
+    $importedDesign=sports_api_validate_layout([field('chosen-title','$.title','title')]);
+    $savedDesignFile=['format'=>'sports-layouts','version'=>1,'layouts'=>[
+        ['title'=>'Old layout A','sport'=>'basketball_new_active','markets'=>'h2h','api_url'=>'https://example.com/ignored','layout_config'=>$firstSavedDesign],
+        ['title'=>'Old tennis layout','sport'=>'tennis_atp','markets'=>'outrights','api_url'=>'https://example.com/also-ignored','layout_config'=>$importedDesign],
+    ]];
+    $basketballTournamentGroup=array_values(array_filter(sports_api_layout_groups(),static fn(array $group):bool=>$group['category']==='Basketball'&&$group['type']==='tournaments'))[0]??null;
+    check($basketballTournamentGroup!==null,'Active basketball category is available as an import destination');
+    $feedUrls=[];
+    foreach($basketballTournamentGroup['ids'] as $feedId)$feedUrls[$feedId]=sports_api_get($feedId)['api_url'];
+    $importResult=sports_api_import_category_layout(json_encode($savedDesignFile,JSON_THROW_ON_ERROR),1,$basketballTournamentGroup['key']);
+    check($importResult===['editor_id'=>$basketballTournamentGroup['editor_id'],'feed_count'=>count($basketballTournamentGroup['ids'])],'Import targets the selected category and reports updated feeds');
+    foreach($basketballTournamentGroup['ids'] as $feedId){
+        $feed=sports_api_get($feedId);
+        check($feed['layout_config']===$importedDesign,'Selected saved design is applied to destination feed '.$feedId);
+        check($feed['api_url']===$feedUrls[$feedId],'Import preserves destination feed settings '.$feedId);
+    }
+    rejects(fn()=>sports_api_import_category_layout(json_encode($savedDesignFile,JSON_THROW_ON_ERROR),9,$basketballTournamentGroup['key']),'Import rejects an out-of-range source layout selection');
+    rejects(fn()=>sports_api_import_category_layout(json_encode($savedDesignFile,JSON_THROW_ON_ERROR),1,'inactive-category:tournaments'),'Import rejects inactive destinations');
+    check(sports_api_get($basketballTournamentGroup['editor_id'])['layout_config']===$importedDesign,'Rejected imports leave the selected category design unchanged');
+    $clearedTree=sports_api_tree(['only_enabled_layouts'=>true]);
+    $clearedSportKeys=[];
+    foreach($clearedTree['categories'] as $category)foreach($category['tournaments'] as $tournament)$clearedSportKeys[]=$tournament['odds_sport_key'];
+    check($clearedTree['total_layouts']>0&&in_array('basketball_new_active',$clearedSportKeys,true),'Imported category designs publish layouts without hiding approved tournaments');
     echo "PASS: $count sports API checks\n";
 }finally{foreach(glob($dir.'/*') as $file)if(is_file($file))unlink($file);rmdir($dir);}

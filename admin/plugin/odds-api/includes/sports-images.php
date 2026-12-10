@@ -214,9 +214,20 @@ function sports_images_store(array $candidate, ?callable $transport = null): str
 function sports_images_record(string $type, array $entity, string $status, string $path, array $candidate, string $message): void
 {
     $pdo = sports_images_db();
-    $pdo->prepare('INSERT INTO sports_image_assets(entity_type,entity_id,name,status,image_path,source,metadata,message,checked_at) VALUES(?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(entity_type,entity_id) DO UPDATE SET name=excluded.name,status=excluded.status,image_path=excluded.image_path,source=excluded.source,metadata=excluded.metadata,message=excluded.message,checked_at=excluded.checked_at
-        WHERE sports_image_assets.source != \'manual\' OR excluded.source = \'manual\'')
+    $sql = 'INSERT INTO sports_image_assets(entity_type,entity_id,name,status,image_path,source,metadata,message,checked_at) VALUES(?,?,?,?,?,?,?,?,?)';
+    if (app_db_is_mysql($pdo)) {
+        // Apply the guard to every column and assign source last.
+        $guard = "sports_image_assets.source != 'manual' OR VALUES(source) = 'manual'";
+        $updates = array_map(
+            static fn(string $column): string => "$column=IF($guard,VALUES($column),sports_image_assets.$column)",
+            ['name', 'status', 'image_path', 'metadata', 'message', 'checked_at', 'source']
+        );
+        $sql .= ' ON DUPLICATE KEY UPDATE ' . implode(', ', $updates);
+    } else {
+        $sql .= ' ON CONFLICT(entity_type,entity_id) DO UPDATE SET name=excluded.name,status=excluded.status,image_path=excluded.image_path,source=excluded.source,metadata=excluded.metadata,message=excluded.message,checked_at=excluded.checked_at
+            WHERE sports_image_assets.source != \'manual\' OR excluded.source = \'manual\'';
+    }
+    $pdo->prepare($sql)
         ->execute([$type,$entity['id'],$entity['name'] ?? $entity['title'],$status,$path,$candidate['source'] ?? '',json_encode($candidate, JSON_UNESCAPED_SLASHES),$message,time()]);
 }
 

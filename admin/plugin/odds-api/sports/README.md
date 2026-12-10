@@ -1,10 +1,10 @@
 # Sport / Competition API layouts
 
-Open **Odds API → Sport / Competition** (`/admin/plugin/odds-api/sports/`). Admin and super-user accounts can manage layouts; editors cannot. The old Odds API and sports-livescore admin pages redirect here. Existing iframe IDs and `/odds-api/?iframe=N` embeds continue to work.
+Open **Odds API → Sport / Competition** (`/admin/plugin/odds-api/sports/`). Admin and super-user accounts can manage layouts; editors cannot. The old Odds API and sports-livescore admin pages redirect here. The editor lists enabled categories with active, enabled tournaments from Sports Registry.
 
 ## Build a layout
 
-1. Open an existing layout or choose **New layout**. Enter its name, a complete public HTTP(S) JSON API URL, enabled status and 1–4 columns.
+1. Choose a sports category and layout type. Active registered feeds are created automatically with blank visual designs. Enter its name, a complete public HTTP(S) JSON API URL, enabled status and 1–4 columns.
 2. Set the root path to `$` for a top-level record/list, or e.g. `$.data` for a wrapped list. Click **Test / Load API**. This previews disabled layouts too, without publishing them.
 3. Add discovered fields or arrays. Adding a nested field automatically creates its enclosing loops. Discovery samples up to 100 items at each array level and merges available keys, including optional keys appearing in later records. Add custom paths for absent optional fields.
 4. Select a block to edit its label, path, visibility, field/loop type, Title/Data/Description role, or text/decimal/date/datetime format. Blank fallback skips missing values; a configured fallback displays instead. Zero and false are retained.
@@ -15,15 +15,27 @@ Paths start with `$` and are relative to each selected root record: `$.home_team
 
 Column counts apply to root records and to repeated items within each loop. Narrow screens/containers reduce the number automatically. Dates use the viewer's timezone; decimal formatting uses their locale. Values and labels render as text, never HTML. There is no template/expression execution.
 
-## Existing Odds API layouts
+## Active sports layouts
 
-Provider credentials, regions and the master on/off switch remain in Settings. Markets and bookmakers are configured in the per-layout editor. Migrated layouts retain their sport selector and server-expanded `{sport}`, `{apiKey}`, `{regions}`, `{markets}`, `{bookmakers}` URL placeholders. The key placeholder is restricted to `api.the-odds-api.com`. The saved catalogue provides sport titles/groups. Both the provider master switch and the layout switch must be on.
+Provider credentials, regions and the master on/off switch remain in Settings. Markets and bookmakers stay configured per iframe feed while the visual layout is shared by category. Migrated layouts retain their sport selector and server-expanded `{sport}`, `{apiKey}`, `{regions}`, `{markets}`, `{bookmakers}` URL placeholders. The key placeholder is restricted to `api.the-odds-api.com`. The saved catalogue provides sport titles/groups. Both the provider master switch and the layout switch must be on.
+
+### Shared category layouts
+
+The editor groups active registered tournament feeds by sports category, so a visual layout can be edited once for the category instead of separately for every tournament. Saving a category layout copies only `layout_config` to other feeds in that category and layout type; each feed keeps its sport key, API URL, markets, bookmakers, status, and other settings. The lowest active feed ID is used to open each group. Outrights are grouped separately from tournament feeds. Football and soccer category slugs share a group.
+
+The editor automatically creates a blank feed for a newly active registry tournament. A separate outrights feed is created when the tournament advertises outrights. Blank layouts are not published by the public API; saving a design makes enabled feeds available.
+
+### Deleting old layouts
+
+**Delete old layouts and rebuild active sports** permanently removes every saved row from the sports `iframes` table, then creates new blank feeds for enabled categories and enabled, active tournaments. Outrights receive a separate feed when supported. Blank designs are kept out of the public layout list until you save a design. If no eligible tournaments exist, the reset is rejected without changing saved data.
+
+Existing custom iframe IDs and embeds stop working after the reset. ID `1` is recreated as the first fresh feed so the legacy default iframe route remains available, but its old design is removed. Back up the database first if any old configuration may be needed.
 
 For a new generic layout, enter the complete URL including its desired sport key and query parameters. Any credentials in that URL are private configuration visible only to administrators and stored in the protected SQLite database. Public output includes only selected values, not the saved URL or unselected response fields. Do not select secret response fields for public display.
 
 ## Storage, limits and deployment
 
-The existing `sports-livescore.sqlite` `iframes` table keeps its IDs/title/markets/blocks/timestamps, with additive columns `api_url`, `enabled`, `root_path`, `columns_per_row`, `layout_config`, `catalog_url`, `item_limit` and `bookmakers`. First use migrates old block selections, roles, labels and ordering into nested layout JSON. `matches` and the legacy source remain intact. New edits use `layout_config`; old `blocks` remain a compatibility snapshot, not a second editor.
+The existing `sports-livescore.sqlite` `iframes` table stores per-feed settings and visual designs, with additive columns `api_url`, `enabled`, `root_path`, `columns_per_row`, `layout_config`, `catalog_url`, `item_limit` and `bookmakers`. First use migrates old block selections, roles, labels and ordering into nested layout JSON. `matches` and the legacy source remain intact. New edits use `layout_config`; old `blocks` remain a compatibility snapshot, not a second editor.
 
 `sport_api_cache` stores expiring JSON responses for 300 seconds and failure cooldowns for 60 seconds. URL hashes are cache keys; layout changes reuse the same response. Expired rows are purged on subsequent fetches. No sample-response table is created. Provider credentials remain in `odds-api.sqlite`; generic URL credentials are in `sports-livescore.sqlite`. Protect both databases and backups. Storage follows `APP_STORAGE_DIR`, falling back to `admin/storage`.
 
@@ -45,16 +57,12 @@ Date display is limited to game/cutoff fields (`commence_time`, `game_time`, `cu
 
 ### Public sports-list visibility
 
-`/odds-api/sports.php` includes a tournament and its layouts only when both its sports category and tournament are switched on. Turning either off removes its entries from both the category tree and flat layouts list on the next request. `category`, `sport`, optional `active=1`/`only_active=1`, and output view filters work together. Public `all`/`include_disabled` flags cannot reveal disabled entries; layouts without a registered tournament are excluded. Saved layouts are preserved for later re-enabling.
+`/odds-api/sports.php` includes tournaments with **Active in API** checked (`active=1`) when both the category and tournament are enabled in the Sports Registry. Eligible tournaments appear even without a saved layout. The flat and nested layout lists include enabled, designed layouts for eligible tournaments. Turning off any of those registry switches removes the affected tournaments and layouts on the next request. A successful Admin **Sync Sports** disables enabled tournaments missing from the `/v4/sports/` catalogue and retains their registry and participant records. Invalid or empty catalogues leave tournament statuses unchanged. The `category`, `sport` and output view filters work together. Public `all` and `include_disabled` cannot override registry visibility.
 
-Sports listing additionally requires at least one enabled saved layout for each tournament. Enabled tournaments without layouts are omitted; tournament/category totals reflect this. Categories with no eligible tournaments are hidden by default (`include_empty=1` may still return an empty category). Public listings require enabled layouts as well. No response fields or database changes.
+Tournament and category totals reflect all eligible registry records, including tournaments without a layout. Categories with no eligible tournaments are hidden by default (`include_empty=1` may still return an empty category). No response fields or database changes.
 
-`/odds-api/sports.php` (and its compatibility routes) respects layout-page status as well as registry status: category ON + tournament ON + layout ON are all required. Switching off the last enabled layout removes its tournament and, by default, an empty category. Saved records remain intact; toggles take effect on the next request.
+Layout status controls whether the iframe appears in the flat and nested layout lists. The tournament remains eligible based on its registry status. Saved records remain intact and toggles take effect on the next request.
 
-### Sports layout download and import
-
-Admin/super-user `GET /admin/plugin/odds-api/sports/?action=download&id=ID|all` downloads a version-1 `sports-layouts` JSON file with layout titles, sport keys, API URL templates, root paths, columns, item limits, blocks, markets and bookmakers. Runtime data, installation IDs and provider settings are excluded; common credential query parameters are replaced with `{apiKey}`. Each saved row has Download; Download all exports all saved layouts.
-
-Authenticated multipart `POST` to the same page requires CSRF, `action=import` and `layout_file` (JSON, maximum 5 MB, 1–1000 layouts). Validation completes before writes; insertion is transactional. Imports always create new IDs switched OFF, preserving existing records. Success redirects to the first imported layout; invalid files return HTML errors (422). Review imported layouts, configure destination provider credentials and register the matching tournaments before enabling. Uses the existing `iframes` table; no schema changes. Regression: `php admin/test/test-sports-api.php`.
+The editor no longer displays the old per-feed saved-layout list. To reuse an earlier **Download layouts** export, upload its version 1 `sports-layouts` JSON under **Import saved designs**, select one layout from the file, and select an active destination category/type. Its visual layout blocks are applied to every feed in that group; the source sport does not need to be active. Feed URLs, IDs, bookmaker settings, and other source settings are ignored, and destination feed settings are preserved. Regression: `php admin/test/test-sports-api.php`.
 
 At iframe/preview widths of 640px or less, cards, nested loops and row fields stack vertically at full width. Desktop widths retain saved column/row settings. Mobile iframe headers also stack. Saved layout data is unchanged.

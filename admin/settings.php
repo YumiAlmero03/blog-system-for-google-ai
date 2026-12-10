@@ -15,7 +15,12 @@ if (isset($_GET['action']) && $_GET['action'] === 'check_repo_status') {
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: no-store, max-age=0');
     $force = isset($_GET['force']) && ($_GET['force'] === '1' || $_GET['force'] === 'true');
-    echo json_encode(repo_current_status($force));
+    try {
+        echo json_encode(repo_current_status($force));
+    } catch (Throwable $exception) {
+        error_log('Repo status check error: ' . $exception->getMessage());
+        echo json_encode(['ok' => false, 'error' => 'Could not check repository status.']);
+    }
     exit;
 }
 
@@ -39,7 +44,12 @@ $updateOutput = '';
 $websiteTitle = blog_website_title();
 $chatAiName = chat_ai_name();
 $ignoredEngagementIps = blog_ignored_engagement_ips();
-$repoStatus = repo_current_status(false);
+try {
+    $repoStatus = repo_current_status(false);
+} catch (Throwable $exception) {
+    error_log('Repo status load error: ' . $exception->getMessage());
+    $repoStatus = ['ok' => false, 'is_git' => false, 'can_update' => false, 'error' => 'Could not inspect repository status.'];
+}
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     require_valid_csrf();
@@ -404,6 +414,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
               <div id="repo-badge-container">
                 <?php if (empty($repoStatus['is_git'])): ?>
                   <span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#f0f2f5; color:#5e6c84;">Git Not Detected</span>
+                <?php elseif (empty($repoStatus['can_update'])): ?>
+                  <span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#fff8e6; color:#873800; border:1px solid #ffd591;"><?= !empty($repoStatus['exec_disabled']) ? 'CLI Only (proc_open off)' : 'Git Unavailable' ?></span>
                 <?php elseif (!empty($repoStatus['has_update'])): ?>
                   <span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#fff4e5; color:#b76e00; border:1px solid #ffcc80;">Update Available (<?= (int) $repoStatus['behind_count'] ?>)</span>
                 <?php else: ?>
@@ -433,13 +445,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             </div>
 
             <div id="repo-message-area">
-              <?php if (!empty($repoStatus['has_uncommitted'])): ?>
+              <?php if (empty($repoStatus['can_update']) && (!empty($repoStatus['error']) || !empty($repoStatus['fetch_error']))): ?>
+                <div style="padding:10px 14px; background:#fff8e6; border:1px solid #ffd591; border-radius:6px; font-size:0.85rem; color:#873800; margin-bottom:12px;">
+                  <strong>Notice:</strong> <?= h((string) ($repoStatus['error'] ?? $repoStatus['fetch_error'] ?? '')) ?>
+                </div>
+              <?php elseif (!empty($repoStatus['has_uncommitted'])): ?>
                 <div style="padding:10px 14px; background:#fff8e6; border:1px solid #ffd591; border-radius:6px; font-size:0.85rem; color:#873800; margin-bottom:12px;">
                   <strong>Notice:</strong> Uncommitted local code changes detected (<?= count($repoStatus['uncommitted_files'] ?? []) ?> files). Updating requires a clean working tree.
                 </div>
               <?php elseif (!empty($repoStatus['has_update'])): ?>
                 <div style="padding:10px 14px; background:#e6f7ff; border:1px solid #91d5ff; border-radius:6px; font-size:0.85rem; color:#0050b3; margin-bottom:12px;">
                   <strong>New version available:</strong> There are <?= (int) $repoStatus['behind_count'] ?> new commit(s) ready to pull from <?= h($repoStatus['remote_branch'] ?? 'v2') ?>.
+                </div>
+              <?php elseif (!empty($repoStatus['fetch_error'])): ?>
+                <div style="padding:10px 14px; background:#fff8e6; border:1px solid #ffd591; border-radius:6px; font-size:0.85rem; color:#873800; margin-bottom:12px;">
+                  <strong>Remote check warning:</strong> <?= h((string) $repoStatus['fetch_error']) ?>
                 </div>
               <?php endif; ?>
             </div>
@@ -468,7 +488,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
             <div class="actions" style="margin-top:14px;">
               <button type="button" id="btn-check-updates" class="btn btn-secondary btn-sm">Check for Updates</button>
-              <button type="submit" name="action" value="pull_repo_update" id="btn-pull-update" class="btn btn-primary btn-sm <?= !empty($repoStatus['has_update']) ? 'pulse-button' : '' ?>" <?= empty($repoStatus['is_git']) ? 'disabled' : '' ?>>Pull Latest Update</button>
+              <button type="submit" name="action" value="pull_repo_update" id="btn-pull-update" class="btn btn-primary btn-sm <?= !empty($repoStatus['has_update']) ? 'pulse-button' : '' ?>" <?= (empty($repoStatus['is_git']) || empty($repoStatus['can_update'])) ? 'disabled' : '' ?>>Pull Latest Update</button>
             </div>
           </form>
 
@@ -578,7 +598,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       if (!data.is_git) {
         badgeContainer.innerHTML = '<span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#f0f2f5; color:#5e6c84;">Git Not Detected</span>';
         if (btnPull) btnPull.disabled = true;
-        msgArea.innerHTML = '<div style="padding:10px 14px; background:#fff1f1; border:1px solid #ffa39e; border-radius:6px; font-size:0.85rem; color:#cf1322;">Git repository not detected (.git directory is missing). Standard update package installation applies.</div>';
+        msgArea.innerHTML = '<div style="padding:10px 14px; background:#fff1f1; border:1px solid #ffa39e; border-radius:6px; font-size:0.85rem; color:#cf1322;">' + escapeHtml(data.error || 'Git repository not detected (.git directory is missing). Standard update package installation applies.') + '</div>';
         return;
       }
 
@@ -587,6 +607,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       if (commitMsgEl) commitMsgEl.textContent = data.head?.message || '';
       if (upstreamEl) upstreamEl.textContent = data.upstream || 'origin/v2';
       if (statusTextEl) statusTextEl.textContent = data.checked_at ? data.checked_at : 'Just now';
+
+      if (data.can_update === false) {
+        badgeContainer.innerHTML = '<span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#fff8e6; color:#873800; border:1px solid #ffd591;">' + (data.exec_disabled ? 'CLI Only (proc_open off)' : 'Git Unavailable') + '</span>';
+        msgArea.innerHTML = '<div style="padding:10px 14px; background:#fff8e6; border:1px solid #ffd591; border-radius:6px; font-size:0.85rem; color:#873800; margin-bottom:12px;"><strong>Notice:</strong> ' + escapeHtml(data.error || data.fetch_error || 'Git updates cannot be executed from PHP on this server.') + '</div>';
+        if (btnPull) {
+          btnPull.disabled = true;
+          btnPull.classList.remove('pulse-button');
+        }
+        commitsContainer.style.display = 'none';
+        return;
+      }
 
       if (data.has_uncommitted) {
         badgeContainer.innerHTML = '<span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#fff2e8; color:#d4380d; border:1px solid #ffbb96;">Uncommitted Changes</span>';

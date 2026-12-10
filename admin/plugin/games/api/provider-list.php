@@ -7,7 +7,7 @@ const PROVIDER_LIST_CACHE_TTL = 300;
 
 function provider_list_cache_dir(): string
 {
-    return blog_storage_dir() . '/api-cache';
+    return blog_api_cache_dir();
 }
 
 function provider_list_count_limit(): ?int

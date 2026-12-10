@@ -8,6 +8,87 @@ function repo_root_dir(): string
     return dirname(__DIR__, 2);
 }
 
+function repo_function_available(string $functionName): bool
+{
+    if (!function_exists($functionName)) {
+        return false;
+    }
+
+    $disabled = (string) ini_get('disable_functions');
+    if ($disabled === '') {
+        return true;
+    }
+
+    $list = array_map('trim', explode(',', strtolower($disabled)));
+    return !in_array(strtolower($functionName), $list, true);
+}
+
+function repo_path_allowed_by_open_basedir(string $path): bool
+{
+    $openBasedir = (string) ini_get('open_basedir');
+    if (trim($openBasedir) === '') {
+        return true;
+    }
+
+    $normalizedTarget = str_replace('\\', '/', $path);
+    $bases = explode(PATH_SEPARATOR, $openBasedir);
+    foreach ($bases as $base) {
+        $base = trim($base);
+        if ($base === '') {
+            continue;
+        }
+        $normalizedBase = rtrim(str_replace('\\', '/', $base), '/');
+        if ($normalizedBase === '') {
+            return true;
+        }
+        if ($normalizedTarget === $normalizedBase || str_starts_with($normalizedTarget, $normalizedBase . '/')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function repo_is_executable_safe(string $path): bool
+{
+    if ($path === '' || !repo_path_allowed_by_open_basedir($path)) {
+        return false;
+    }
+
+    return @is_executable($path);
+}
+
+function repo_can_exec(): bool
+{
+    return repo_function_available('proc_open');
+}
+
+function repo_probe_git_via_proc_open(string $candidate): bool
+{
+    if (!repo_can_exec()) {
+        return false;
+    }
+
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+
+    $process = @proc_open([$candidate, '--version'], $descriptors, $pipes, repo_root_dir());
+    if (!is_resource($process)) {
+        return false;
+    }
+
+    fclose($pipes[0]);
+    stream_get_contents($pipes[1]);
+    stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+
+    return proc_close($process) === 0;
+}
+
 function repo_git_binary(): ?string
 {
     static $binary = null;
@@ -15,24 +96,135 @@ function repo_git_binary(): ?string
         return $binary !== '' ? $binary : null;
     }
 
+    if (!repo_can_exec()) {
+        $binary = '';
+        return null;
+    }
+
     $candidates = ['/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git'];
     foreach ($candidates as $candidate) {
-        if (is_executable($candidate)) {
+        if (repo_is_executable_safe($candidate)) {
             $binary = $candidate;
             return $binary;
         }
     }
 
-    $check = @shell_exec('command -v git 2>/dev/null');
-    $path = is_string($check) ? trim($check) : '';
-    $binary = ($path !== '' && is_executable($path)) ? $path : '';
-    return $binary !== '' ? $binary : null;
+    if (repo_function_available('shell_exec')) {
+        $check = @shell_exec('command -v git 2>/dev/null');
+        $path = is_string($check) ? trim($check) : '';
+        if ($path !== '' && (repo_is_executable_safe($path) || repo_probe_git_via_proc_open($path))) {
+            $binary = $path;
+            return $binary;
+        }
+    }
+
+    // When open_basedir restricts PHP's is_executable() checks outside the webroot,
+    // proc_open() can still launch git directly if proc_open is permitted.
+    foreach (array_merge(['git'], $candidates) as $candidate) {
+        if (repo_probe_git_via_proc_open($candidate)) {
+            $binary = $candidate;
+            return $binary;
+        }
+    }
+
+    $binary = '';
+    return null;
+}
+
+function repo_has_git_dir(): bool
+{
+    $gitPath = repo_root_dir() . '/.git';
+    return is_dir($gitPath) || is_file($gitPath);
+}
+
+function repo_read_git_metadata_fallback(): array
+{
+    $root = repo_root_dir();
+    $gitDir = $root . '/.git';
+    if (is_file($gitDir)) {
+        $pointer = trim((string) @file_get_contents($gitDir));
+        if (preg_match('/^gitdir:\s*(.+)$/i', $pointer, $m)) {
+            $resolved = trim($m[1]);
+            if (!str_starts_with($resolved, '/')) {
+                $resolved = $root . '/' . $resolved;
+            }
+            if (repo_path_allowed_by_open_basedir($resolved) && is_dir($resolved)) {
+                $gitDir = $resolved;
+            }
+        }
+    }
+
+    $branch = 'v2';
+    $headHash = '';
+    $remote = 'origin';
+    $remoteBranch = 'v2';
+    $remoteUrl = '';
+
+    if (is_dir($gitDir) && is_file($gitDir . '/HEAD')) {
+        $head = trim((string) @file_get_contents($gitDir . '/HEAD'));
+        if (str_starts_with($head, 'ref: ')) {
+            $ref = trim(substr($head, 5));
+            if (str_starts_with($ref, 'refs/heads/')) {
+                $branch = substr($ref, strlen('refs/heads/'));
+                $remoteBranch = $branch;
+            }
+            $refFile = $gitDir . '/' . $ref;
+            if (is_file($refFile)) {
+                $headHash = trim((string) @file_get_contents($refFile));
+            } elseif (is_file($gitDir . '/packed-refs')) {
+                $packed = @file($gitDir . '/packed-refs', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+                foreach ($packed as $line) {
+                    if (str_starts_with($line, '#') || str_starts_with($line, '^')) {
+                        continue;
+                    }
+                    $parts = preg_split('/\s+/', trim($line), 2);
+                    if (isset($parts[0], $parts[1]) && $parts[1] === $ref) {
+                        $headHash = $parts[0];
+                        break;
+                    }
+                }
+            }
+        } elseif (preg_match('/^[0-9a-f]{7,40}$/i', $head)) {
+            $headHash = $head;
+            $branch = 'detached';
+        }
+    }
+
+    if (is_dir($gitDir) && is_file($gitDir . '/config')) {
+        $config = (string) @file_get_contents($gitDir . '/config');
+        $branchPattern = '/\[branch\s+"' . preg_quote($branch, '/') . '"\]\s*(.*?)(?=\n\[|\z)/s';
+        if (preg_match($branchPattern, $config, $bm)) {
+            if (preg_match('/^\s*remote\s*=\s*(\S+)/m', $bm[1], $rm)) {
+                $remote = trim($rm[1]);
+            }
+            if (preg_match('/^\s*merge\s*=\s*(?:refs\/heads\/)?(\S+)/m', $bm[1], $mm)) {
+                $remoteBranch = trim($mm[1]);
+            }
+        }
+        $remotePattern = '/\[remote\s+"' . preg_quote($remote, '/') . '"\]\s*(.*?)(?=\n\[|\z)/s';
+        if (preg_match($remotePattern, $config, $um) && preg_match('/^\s*url\s*=\s*(\S+)/m', $um[1], $urlMatch)) {
+            $remoteUrl = trim($urlMatch[1]);
+        }
+    }
+
+    return [
+        'branch' => $branch,
+        'head' => [
+            'hash' => $headHash,
+            'short' => $headHash !== '' ? substr($headHash, 0, 7) : 'Unknown',
+            'date' => '',
+            'message' => '',
+        ],
+        'remote' => $remote,
+        'remote_branch' => $remoteBranch,
+        'remote_url' => $remoteUrl,
+        'upstream' => $remote . '/' . $remoteBranch,
+    ];
 }
 
 function repo_is_git(): bool
 {
-    $root = repo_root_dir();
-    if (!is_dir($root . '/.git')) {
+    if (!repo_has_git_dir()) {
         return false;
     }
     return repo_git_binary() !== null;
@@ -40,6 +232,10 @@ function repo_is_git(): bool
 
 function repo_git_run(array $args, int $timeoutSeconds = 15): array
 {
+    if (!repo_can_exec()) {
+        return ['ok' => false, 'code' => 126, 'stdout' => '', 'stderr' => 'PHP proc_open() is disabled on this server.'];
+    }
+
     $git = repo_git_binary();
     if ($git === null) {
         return ['ok' => false, 'code' => 127, 'stdout' => '', 'stderr' => 'git executable not found.'];
@@ -82,11 +278,44 @@ function repo_cache_path(): string
 
 function repo_current_status(bool $forceFetch = false): array
 {
-    if (!repo_is_git()) {
+    if (!repo_has_git_dir()) {
         return [
             'ok' => true,
             'is_git' => false,
+            'can_update' => false,
+            'exec_disabled' => !repo_can_exec(),
             'error' => 'Git repository not found (.git directory is missing).',
+        ];
+    }
+
+    if (!repo_can_exec() || repo_git_binary() === null) {
+        $meta = repo_read_git_metadata_fallback();
+        $execDisabled = !repo_can_exec();
+        $reason = $execDisabled
+            ? 'PHP proc_open() is disabled on this server (aaPanel PHP Disabled Functions). Enable proc_open to run web Git checks/updates, or run ./admin/update.sh in aaPanel Terminal.'
+            : 'Git executable was not found on this server. Install git or deploy updates with updater.py / site-update.zip.';
+
+        return [
+            'ok' => true,
+            'is_git' => true,
+            'can_update' => false,
+            'exec_disabled' => $execDisabled,
+            'branch' => $meta['branch'],
+            'head' => $meta['head'],
+            'remote' => $meta['remote'],
+            'remote_branch' => $meta['remote_branch'],
+            'remote_url' => $meta['remote_url'],
+            'upstream' => $meta['upstream'],
+            'has_update' => false,
+            'behind_count' => 0,
+            'ahead_count' => 0,
+            'new_commits' => [],
+            'has_uncommitted' => false,
+            'uncommitted_files' => [],
+            'fetch_error' => $reason,
+            'error' => $reason,
+            'checked_at' => date('Y-m-d H:i:s'),
+            'from_cache' => false,
         ];
     }
 
@@ -95,7 +324,7 @@ function repo_current_status(bool $forceFetch = false): array
         $age = time() - (int) filemtime($cacheFile);
         if ($age < 60) {
             $cached = json_decode((string) file_get_contents($cacheFile), true);
-            if (is_array($cached) && !empty($cached['is_git'])) {
+            if (is_array($cached) && !empty($cached['is_git']) && array_key_exists('can_update', $cached)) {
                 $cached['from_cache'] = true;
                 $cached['cache_age'] = $age;
                 return $cached;
@@ -180,6 +409,8 @@ function repo_current_status(bool $forceFetch = false): array
     $result = [
         'ok' => true,
         'is_git' => true,
+        'can_update' => true,
+        'exec_disabled' => false,
         'branch' => $branch,
         'head' => [
             'hash' => $headHash,
@@ -213,10 +444,24 @@ function repo_current_status(bool $forceFetch = false): array
 
 function repo_run_update(): array
 {
-    if (!repo_is_git()) {
+    if (!repo_has_git_dir()) {
         return [
             'ok' => false,
             'error' => 'Cannot update: Git repository not detected on this server.',
+        ];
+    }
+
+    if (!repo_can_exec()) {
+        return [
+            'ok' => false,
+            'error' => 'Cannot update from web UI: PHP proc_open() is disabled on this server. Enable proc_open in PHP settings or run ./admin/update.sh via aaPanel Terminal.',
+        ];
+    }
+
+    if (repo_git_binary() === null) {
+        return [
+            'ok' => false,
+            'error' => 'Cannot update: Git executable not found on this server.',
         ];
     }
 
@@ -234,7 +479,7 @@ function repo_run_update(): array
     $script = $root . '/admin/update.sh';
 
     if (is_file($script)) {
-        $bash = is_executable('/bin/bash') ? '/bin/bash' : 'bash';
+        $bash = repo_is_executable_safe('/bin/bash') ? '/bin/bash' : 'bash';
         $cmd = [$bash, $script];
         $descriptors = [
             0 => ['pipe', 'r'],

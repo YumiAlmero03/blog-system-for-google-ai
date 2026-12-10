@@ -430,3 +430,4 @@ foreach ($games as $game) {
 }
 
 echo 'Updated ' . $updated . " game(s).\n";
+if ($updated > 0) blog_clear_api_cache();

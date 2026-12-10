@@ -171,7 +171,9 @@ function blog_import_record(PDO $pdo, mixed $record, bool $isWordPress, array $i
 
 function blog_import_jobs_init(PDO $pdo): void
 {
-    $pdo->exec('CREATE TABLE IF NOT EXISTS blog_import_jobs (id TEXT PRIMARY KEY, owner TEXT NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL)');
+    if (!app_db_is_mysql($pdo)) {
+        $pdo->exec('CREATE TABLE IF NOT EXISTS blog_import_jobs (id TEXT PRIMARY KEY, owner TEXT NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL)');
+    }
     $stmt = $pdo->query('SELECT id,state FROM blog_import_jobs WHERE expires_at < ' . time() . ' LIMIT 10');
     foreach ($stmt->fetchAll() as $row) {
         $state = json_decode($row['state'], true);
@@ -276,7 +278,8 @@ function blog_import_batch(PDO $pdo, string $id, string $owner, int $revision): 
     $input = null;
     $pdo->beginTransaction();
     try {
-        $stmt = $pdo->prepare('SELECT state FROM blog_import_jobs WHERE id=? AND owner=? AND expires_at>=?');
+        $lock = app_db_is_mysql($pdo) ? ' FOR UPDATE' : '';
+        $stmt = $pdo->prepare('SELECT state FROM blog_import_jobs WHERE id=? AND owner=? AND expires_at>=?' . $lock);
         $stmt->execute([$id, $owner, time()]);
         $json = $stmt->fetchColumn();
         if ($json === false) throw new InvalidArgumentException('Import expired or is unavailable. Please select the file again.');
@@ -319,10 +322,10 @@ function blog_import_batch(PDO $pdo, string $id, string $owner, int $revision): 
                 try {
                     $outcome = blog_import_record($pdo, $record, $state['wordpress'], $state['imageMap']);
                 } catch (InvalidArgumentException $error) {
-                    $pdo->exec('ROLLBACK TO blog_import_record');
+                    $pdo->exec('ROLLBACK TO SAVEPOINT blog_import_record');
                     $outcome = 'failed';
                 }
-                $pdo->exec('RELEASE blog_import_record');
+                $pdo->exec('RELEASE SAVEPOINT blog_import_record');
                 $state['counts'][$outcome]++;
                 $state['postCursor']++;
                 $state['postOffset'] = ftell($input);

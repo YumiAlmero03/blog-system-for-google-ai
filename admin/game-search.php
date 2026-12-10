@@ -44,7 +44,7 @@ try {
     $starts = $exact . '%';
     $term = '%' . $search . '%';
 
-    $stmt = $pdo->prepare("SELECT * FROM games WHERE ($allowedPh) AND ($visibility) AND published = 1 AND (name LIKE :term OR slug LIKE :term OR provider LIKE :term) ORDER BY CASE WHEN lower(name) = :exact THEN 0 WHEN lower(name) LIKE :starts THEN 1 WHEN lower(slug) LIKE :starts THEN 2 ELSE 3 END, updated_at DESC, id DESC LIMIT :limit");
+    $stmt = $pdo->prepare("SELECT * FROM games WHERE ($allowedPh) AND ($visibility) AND published = 1 AND (name COLLATE NOCASE LIKE :term OR slug COLLATE NOCASE LIKE :term OR provider COLLATE NOCASE LIKE :term) ORDER BY CASE WHEN lower(name) = :exact THEN 0 WHEN lower(name) LIKE :starts THEN 1 WHEN lower(slug) LIKE :starts THEN 2 ELSE 3 END, updated_at DESC, id DESC LIMIT :limit");
     $stmt->bindValue(':term', $term, PDO::PARAM_STR);
     $stmt->bindValue(':exact', $exact, PDO::PARAM_STR);
     $stmt->bindValue(':starts', $starts, PDO::PARAM_STR);

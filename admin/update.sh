@@ -68,7 +68,7 @@ env_config_value() {
   local key="$1"
   [ -f "admin/.env" ] || return 0
   awk -F= -v key="$key" '
-    $0 !~ /^[[:space:]]*#/ && $1 ~ "^[[:space:]]*" key "[[:space:]]*$" {
+    $0 !~ /^[[:space:]]*#/ && $1 ~ "^[[:space:]]*(export[[:space:]]+)?" key "[[:space:]]*$" {
       value=$0
       sub(/^[^=]*=/, "", value)
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
@@ -304,8 +304,14 @@ fix_permissions() {
 }
 
 main() {
-  local branch
+  local branch driver
   require_project_root
+  driver="${DB_TYPE:-$(env_config_value "DB_TYPE")}"
+  driver="$(printf '%s' "$driver" | awk '{gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print tolower($0)}')"
+  case "$driver" in
+    ''|sqlite) ;;
+    *) fail "This updater requires SQLite. For MySQL, deploy the source files and back up MySQL separately." ;;
+  esac
 
   if [ "$RUN_BACKUP" -eq 1 ]; then
     CURRENT_STEP="[1/6] Creating backup"

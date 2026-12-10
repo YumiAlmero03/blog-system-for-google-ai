@@ -11,12 +11,13 @@ import { acquireLock, browserAdapter, loadState, privateDirectory, runQueue, sav
 const help = `GSC browser worker (Node 22+, separate Google browser login required)
   node cli.mjs login  --state-dir /private/path --property https://your-site.com/
   node cli.mjs run    --state-dir /private/path --property https://your-site.com/ --queue /private/queue.json
-  node cli.mjs run    --state-dir /private/path --property https://your-site.com/ --site https://your-site.com --db /site/admin/storage/blogs.sqlite --php /usr/bin/php
+  node cli.mjs run    --state-dir /private/path --property https://your-site.com/ --site https://your-site.com --php /usr/bin/php
   node cli.mjs status --state-dir /private/path --property https://your-site.com/
   node cli.mjs resume --state-dir /private/path --property https://your-site.com/
 Options: --limit 5 (local maximum clicks per rolling 24 hours; Google's quota differs)
          --headed (requires an interactive server desktop); --channel chrome|chromium
          --dry-run (validate/list the queue without opening a browser)
+         --db /absolute/path/blogs.sqlite (override the configured database)
 Confirmed, already indexed, rejected and uncertain URLs are not automatically resubmitted.
 Login and CAPTCHA need a person. No API keys, password arguments or CAPTCHA bypasses.
 `;
@@ -41,14 +42,15 @@ async function main() {
   // Even login/status need a valid property; no queue URL is transmitted by this check.
   const site = values.property.startsWith('sc-domain:') ? `https://${values.property.slice(10)}/` : values.property;
   validateQueue({ version: 1, site: new URL(site).origin, urls: [] }, values.property);
-  if (command === 'run' && Boolean(values.queue) === Boolean(values.db)) throw new Error('Use either --queue or --db with --site.');
+  if (command === 'run' && (values.queue ? values.db : !values.site)) throw new Error('Use --queue or --site. An explicit --db requires --site.');
   const key = createHash('sha256').update(values.property).digest('hex').slice(0, 24);
   async function readUrls(ledgerFile) {
     let raw;
-    if (values.db) {
-      if (!values.site || !path.isAbsolute(values.php)) throw new Error('--db requires --site and an absolute --php executable path.');
+    if (!values.queue) {
+      if (!path.isAbsolute(values.php)) throw new Error('--php must be an absolute executable path.');
       const args = [fileURLToPath(new URL('../export-gsc-browser-queue.php', import.meta.url)),
-        '--db', values.db, '--site', values.site, '--type', values.type, '--limit', '1000', '--ledger', ledgerFile];
+        '--site', values.site, '--type', values.type, '--limit', '1000', '--ledger', ledgerFile];
+      if (values.db) args.push('--db', values.db);
       const { stdout, stderr } = await promisify(execFile)(values.php, args, { timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
       if (stderr) console.error(stderr.trim());
       raw = stdout;

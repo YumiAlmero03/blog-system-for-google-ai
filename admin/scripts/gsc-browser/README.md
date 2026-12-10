@@ -6,7 +6,7 @@ Google has no public API for this button. This is an unofficial browser integrat
 
 ## Server requirements
 
-- Node.js 22+ and a supported Linux distribution for Playwright. PHP CLI with PDO SQLite and permission to read the live blog/game databases.
+- Node.js 22+ and a supported Linux distribution for Playwright. PHP CLI with the PDO driver and read access for the configured database. See [database configuration](/admin/ARCHITECTURE.md#database-configuration).
 - A dedicated **non-root** Linux user for both browser login and cron. Do not disable Chromium's sandbox to run as root.
 - An existing secured interactive desktop session on the server for initial Google sign-in and occasional reauthentication/CAPTCHA. An aaPanel terminal alone and `xvfb-run` alone do not provide an interactive screen. If the server has no desktop, arrange one with your administrator before proceeding; do not expose a public VNC port.
 - Google account access to the exact Search Console property. The service-account JSON used by the PHP worker cannot log into this browser.
@@ -35,20 +35,18 @@ Run `login` from the server's interactive desktop terminal. Complete Google sign
 
 ## Validate the queue, then test one real request
 
-`--db` reads the production database without changing its data. It exports current sitemap members that are not marked Indexed, rechecks publication/game eligibility, skips recorded URLs before limiting the batch, and validates every URL against the explicit public site and property. It never translates localhost URLs into production URLs. Blog posts have priority over regular pages and games.
+`--site` uses read-only access to the database configured in `admin/.env`. Omit `--db` to use the configured SQLite or MySQL database, or supply `--db /absolute/path/blogs.sqlite` to select a specific SQLite file. The export selects current sitemap members awaiting indexing, checks blog and game eligibility, excludes URLs already in the ledger, and validates each candidate against the public site and Search Console property. Blog posts have priority over regular pages and games.
 
 ```sh
 node cli.mjs run --dry-run \
   --state-dir /var/lib/gsc-browser/YOUR_SITE \
   --property https://YOUR_DOMAIN/ --site https://YOUR_DOMAIN \
-  --db /www/wwwroot/YOUR_SITE/admin/storage/blogs.sqlite \
   --php /usr/bin/php --limit 1
 
 # Real request: keep the server's browser visible for the first test.
 node cli.mjs run --headed \
   --state-dir /var/lib/gsc-browser/YOUR_SITE \
   --property https://YOUR_DOMAIN/ --site https://YOUR_DOMAIN \
-  --db /www/wwwroot/YOUR_SITE/admin/storage/blogs.sqlite \
   --php /usr/bin/php --limit 1
 
 node cli.mjs status \
@@ -58,7 +56,7 @@ node cli.mjs status \
 
 Only enable cron after the visible server browser shows **Indexing requested** and `status` records `confirmed`. A `url_mismatch`, `ui_timeout`, or `unexpected_ui` pause means the UI adapter needs checking on that server; do not treat it as success. The worker uses English UI labels and checks that the URL in the rendered inspection matches the queued URL before clicking.
 
-You can use `--type blog` to initially limit requests to posts. Domain properties use the exact string, for example `--property sc-domain:YOUR_DOMAIN`, plus the real `--site https://YOUR_DOMAIN` origin. `--queue /private/queue.json` is an alternative to `--db`; its format is `{"version":1,"site":"https://YOUR_DOMAIN","urls":["https://YOUR_DOMAIN/blog/post/"]}`.
+You can use `--type blog` to initially limit requests to posts. Domain properties use the exact string, for example `--property sc-domain:YOUR_DOMAIN`, plus the real `--site https://YOUR_DOMAIN` origin. To supply a queue file directly, use `--queue /private/queue.json` with the format `{"version":1,"site":"https://YOUR_DOMAIN","urls":["https://YOUR_DOMAIN/blog/post/"]}`.
 
 ## aaPanel cron
 
@@ -70,7 +68,6 @@ Use the full paths to the Node and PHP versions actually installed on your serve
 /ABSOLUTE/PATH/TO/node /www/wwwroot/YOUR_SITE/admin/scripts/gsc-browser/cli.mjs run \
   --state-dir /var/lib/gsc-browser/YOUR_SITE \
   --property https://YOUR_DOMAIN/ --site https://YOUR_DOMAIN \
-  --db /www/wwwroot/YOUR_SITE/admin/storage/blogs.sqlite \
   --php /ABSOLUTE/PATH/TO/php --limit 5
 ```
 

@@ -48,7 +48,8 @@ function game_sitemap_entry(DOMDocument $doc, string $type, array $fields): void
 /** Uses a read-only connection: deliberately avoids blogs_pdo() and its migrations. */
 function generate_game_sitemaps(string $dbPath, string $output): array
 {
-    if (!is_file($dbPath) || !is_dir($output)) {
+    $mysql = $dbPath === games_db_path() && app_database_driver() === 'mysql';
+    if ((!$mysql && !is_file($dbPath)) || !is_dir($output)) {
         throw new RuntimeException('Database or output directory does not exist.');
     }
     $lockPath = realpath($output) === site_root_path() ? app_root_path() . '/.game-sitemaps.lock' : $output . '/.game-sitemaps.lock';
@@ -66,21 +67,28 @@ function generate_game_sitemaps(string $dbPath, string $output): array
     }
     $staged = [];
     try {
-        $pdo = new PDO('sqlite:' . $dbPath, null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            (defined('Pdo\\Sqlite::ATTR_OPEN_FLAGS') ? constant('Pdo\\Sqlite::ATTR_OPEN_FLAGS') : PDO::SQLITE_ATTR_OPEN_FLAGS)
-                => (defined('Pdo\\Sqlite::OPEN_READONLY') ? constant('Pdo\\Sqlite::OPEN_READONLY') : PDO::SQLITE_OPEN_READONLY),
-        ]);
-        $pdo->exec('PRAGMA query_only = ON');
-        $allowed = game_public_eligibility_sql();
+        if ($mysql) {
+            $pdo = app_mysql_pdo();
+            $pdo->exec('SET TRANSACTION READ ONLY');
+            $pdo->beginTransaction();
+        } else {
+            $pdo = new PDO('sqlite:' . $dbPath, null, null, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                (defined('Pdo\\Sqlite::ATTR_OPEN_FLAGS') ? constant('Pdo\\Sqlite::ATTR_OPEN_FLAGS') : PDO::SQLITE_ATTR_OPEN_FLAGS)
+                    => (defined('Pdo\\Sqlite::OPEN_READONLY') ? constant('Pdo\\Sqlite::OPEN_READONLY') : PDO::SQLITE_OPEN_READONLY),
+            ]);
+            $pdo->exec('PRAGMA query_only = ON');
+        }
+        $allowed = game_public_eligibility_sql('games', $pdo);
         $rows = $pdo->query("SELECT MIN(id) AS id, slug, MAX(updated_at) AS updated_at
                             FROM games WHERE $allowed GROUP BY slug ORDER BY id ASC");
         $games = [];
-        $excluded = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE published=1 AND done_processing=1 AND (' . game_visibility_sql() . ') AND (' . game_public_slug_sql() . ') AND NOT (' . games_ph_allowed_sql() . ')')->fetchColumn();
+        $excluded = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE published=1 AND done_processing=1 AND (' . game_visibility_sql() . ') AND (' . game_public_slug_sql('games', $pdo) . ') AND NOT (' . games_ph_allowed_sql('restrictions', $pdo) . ')')->fetchColumn();
         foreach ($rows as $row) {
             $games[] = $row;
         }
+        if ($mysql) $pdo->commit();
         $files = [];
         $chunks = [];
         $checkerUrls = [];
@@ -172,15 +180,18 @@ function generate_game_sitemaps(string $dbPath, string $output): array
             }
         }
         // Only update an already installed Index Checker, after successful publication.
-        if ($pdo->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='index_checks'")->fetchColumn()) {
+        if (app_db_has_table($pdo, 'index_checks')) {
             require_once __DIR__ . '/../../../includes/index-checker.php';
-            $writer = new PDO('sqlite:' . $dbPath, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-            $writer->exec('PRAGMA busy_timeout=5000');
+            $writer = $pdo;
+            if (!$mysql) {
+                $writer = new PDO('sqlite:' . $dbPath, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                $writer->exec('PRAGMA busy_timeout=5000');
+            }
             index_checker_sync_game_sitemaps($writer, $checkerUrls, time());
         }
-        if ($dbPath === games_db_path()) {
+        if (!$mysql && $dbPath === games_db_path()) {
             $shared = blogs_pdo();
-            if ($shared->query("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='index_checks'")->fetchColumn()) {
+            if (app_db_has_table($shared, 'index_checks')) {
                 require_once __DIR__ . '/../../../includes/index-checker.php';
                 index_checker_sync_game_sitemaps($shared, $checkerUrls, time());
             }

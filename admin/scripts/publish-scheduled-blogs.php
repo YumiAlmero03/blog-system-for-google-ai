@@ -15,12 +15,14 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../includes/blog-storage.php';
+require_once __DIR__ . '/../includes/x-publisher.php';
 
 try {
     $now = time();
     $pdo = blogs_pdo();
     blogs_publish_due_scheduled($pdo, $now);
     $publishedCount = (int) ($GLOBALS['blogs_published_scheduled_count'] ?? 0);
+    $xResult = x_publish_scheduled_posts($GLOBALS['blogs_published_scheduled_posts'] ?? []);
 
     $upcomingStmt = $pdo->prepare(
         'SELECT slug, scheduled_at
@@ -37,10 +39,10 @@ try {
     $nowFormatted = (new DateTimeImmutable('@' . $now))->setTimezone($tz)->format('Y-m-d H:i:s T');
 
     echo sprintf(
-        "Blog scheduler [%s]: published %d due post(s), %d upcoming scheduled post(s).\n",
+        "Blog scheduler [%s]: published %d due post(s), %d upcoming scheduled post(s), posted %d to X.\n",
         $nowFormatted,
         $publishedCount,
-        count($upcoming)
+        count($upcoming), $xResult['posted']
     );
 
     foreach ($upcoming as $row) {

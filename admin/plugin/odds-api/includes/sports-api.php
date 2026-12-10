@@ -9,11 +9,44 @@ function sports_api_pdo(): PDO
     static $ready = false;
     $pdo = odds_api_iframe_pdo();
     if ($ready) return $pdo;
-    $pdo->exec('BEGIN IMMEDIATE');
+    if (app_db_is_mysql($pdo)) {
+        app_mysql_schema($pdo, 'sports-api', static fn() => sports_api_install($pdo));
+    } else {
+        sports_api_install($pdo);
+    }
+    $ready = true;
+    return $pdo;
+}
+
+function sports_api_install(PDO $pdo): void
+{
+    $mysql = app_db_is_mysql($pdo);
+    $writing = false;
     try {
-        $columns = array_column($pdo->query('PRAGMA table_info(iframes)')->fetchAll(), 'name');
-        foreach (['api_url'=>"TEXT NOT NULL DEFAULT ''", 'sport'=>"TEXT NOT NULL DEFAULT ''", 'enabled'=>'INTEGER NOT NULL DEFAULT 0', 'root_path'=>"TEXT NOT NULL DEFAULT '$'", 'columns_per_row'=>'INTEGER NOT NULL DEFAULT 1', 'layout_config'=>"TEXT NOT NULL DEFAULT ''", 'catalog_url'=>"TEXT NOT NULL DEFAULT ''", 'item_limit'=>'INTEGER NOT NULL DEFAULT 0', 'bookmakers'=>"TEXT NOT NULL DEFAULT ''"] as $name=>$definition) {
+        if (!$mysql) {
+            app_db_begin_write($pdo);
+            $writing = true;
+        }
+        $columns = app_db_columns($pdo, 'iframes');
+        $additions = [
+            'api_url' => "TEXT NOT NULL DEFAULT ('')",
+            'sport' => "TEXT NOT NULL DEFAULT ('')",
+            'enabled' => 'INTEGER NOT NULL DEFAULT 0',
+            'root_path' => "TEXT NOT NULL DEFAULT ('$')",
+            'columns_per_row' => 'INTEGER NOT NULL DEFAULT 1',
+            'layout_config' => "LONGTEXT NOT NULL DEFAULT ('')",
+            'catalog_url' => "TEXT NOT NULL DEFAULT ('')",
+            'item_limit' => 'BIGINT NOT NULL DEFAULT 0',
+            'bookmakers' => "TEXT NOT NULL DEFAULT ('')",
+        ];
+        foreach ($additions as $name => $definition) {
             if (!in_array($name, $columns, true)) $pdo->exec('ALTER TABLE iframes ADD COLUMN ' . $name . ' ' . $definition);
+        }
+        $pdo->exec('CREATE TABLE IF NOT EXISTS sport_api_cache (cache_key VARCHAR(64) PRIMARY KEY, payload LONGTEXT NOT NULL, fetched_at BIGINT NOT NULL, expires_at BIGINT NOT NULL)');
+        if ($mysql) {
+            // MySQL schema changes commit implicitly. Backfill saved layouts after DDL.
+            app_db_begin_write($pdo);
+            $writing = true;
         }
         $pdo->exec("UPDATE iframes SET sport='basketball_nba' WHERE id=1 AND (sport='' OR sport IS NULL)");
         $global = odds_api_pdo()->query('SELECT enabled FROM settings WHERE id=1')->fetchColumn();
@@ -42,11 +75,11 @@ function sports_api_pdo(): PDO
                 json_encode($nodes, JSON_THROW_ON_ERROR),'basketball_nba',$row['id'],
             ]);
         }
-        $pdo->exec('CREATE TABLE IF NOT EXISTS sport_api_cache (cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)');
-        $pdo->exec('COMMIT');
-    } catch (Throwable $e) { $pdo->exec('ROLLBACK'); throw $e; }
-    $ready = true;
-    return $pdo;
+        app_db_commit_write($pdo);
+    } catch (Throwable $e) {
+        if ($writing) app_db_rollback_write($pdo);
+        throw $e;
+    }
 }
 
 function sports_api_get(int $id): array
@@ -286,11 +319,205 @@ function sports_api_configure(array $input): array
     ];
 }
 
+function sports_api_layout_group_info(array $layout): ?array
+{
+    $tournament = tournament_get((string)($layout['sport'] ?? ''));
+    if (!$tournament) return null;
+
+    $categorySlug = strtolower(trim((string)($tournament['category_slug'] ?? '')));
+    if ($categorySlug === '') return null;
+    $isFootball = in_array($categorySlug, ['football', 'soccer'], true);
+    $categoryKey = $isFootball ? 'football-soccer' : $categorySlug;
+    $categoryName = $isFootball
+        ? 'Football / Soccer'
+        : (string)($tournament['category_name'] ?? $categorySlug);
+
+    $markets = array_values(array_filter(array_map(
+        'trim',
+        explode(',', strtolower((string)($layout['markets'] ?? '')))
+    )));
+    $sportKey = strtolower((string)($layout['sport'] ?? ''));
+    $isOutrights = $markets === ['outrights']
+        || preg_match('/(?:^|_)(?:outrights|championship_winner|winner)(?:_|$)/', $sportKey) === 1;
+    $type = $isOutrights ? 'outrights' : 'tournaments';
+
+    return [
+        'key' => $categoryKey . ':' . $type,
+        'category' => $categoryName,
+        'type' => $type,
+    ];
+}
+
+function sports_api_layout_groups(): array
+{
+    $groups = [];
+    $activeSportKeys = array_fill_keys(array_column(tournament_get_all(null, true, true, true), 'odds_sport_key'), true);
+    foreach (sports_api_layouts_get_all() as $layout) {
+        if (!isset($activeSportKeys[$layout['sport']])) continue;
+        $info = sports_api_layout_group_info($layout);
+        if ($info === null) continue;
+
+        if (!isset($groups[$info['key']])) {
+            $groups[$info['key']] = $info + [
+                'ids' => [],
+                'editor_id' => (int)$layout['id'],
+            ];
+        }
+        $groups[$info['key']]['ids'][] = (int)$layout['id'];
+        $groups[$info['key']]['editor_id'] = min($groups[$info['key']]['editor_id'], (int)$layout['id']);
+    }
+
+    foreach ($groups as &$group) {
+        $group['editor_id'] = min($group['ids']);
+    }
+    unset($group);
+
+    uasort($groups, static fn(array $a, array $b): int =>
+        strcasecmp($a['category'] . $a['type'], $b['category'] . $b['type'])
+    );
+    return array_values($groups);
+}
+
+function sports_api_active_layout_templates(): array
+{
+    $templates = [];
+    foreach (tournament_get_all(null, true, true, true) as $tournament) {
+        $sport = (string)$tournament['odds_sport_key'];
+        if (!preg_match('/^[a-z0-9_]{1,100}$/D', $sport)) continue;
+
+        $templates[] = [
+            'title' => (string)$tournament['title'],
+            'sport' => $sport,
+            'markets' => preg_match('/(?:^|_)(?:outrights|championship_winner|winner)(?:_|$)/', $sport) ? 'outrights' : 'h2h',
+        ];
+        if (!empty($tournament['has_outrights']) && !preg_match('/(?:^|_)(?:outrights|championship_winner|winner)(?:_|$)/', $sport)) {
+            $templates[] = [
+                'title' => (string)$tournament['title'],
+                'sport' => $sport,
+                'markets' => 'outrights',
+            ];
+        }
+    }
+    return $templates;
+}
+
+function sports_api_store_active_layout_templates(array $templates, bool $replace): int
+{
+    if (!$templates) {
+        throw new InvalidArgumentException('No active enabled registered tournaments were found; saved layouts were left unchanged.');
+    }
+
+    $pdo = sports_api_pdo();
+    app_db_begin_write($pdo);
+    try {
+        if ($replace) $pdo->exec('DELETE FROM iframes');
+        $now = time();
+        $insert = $pdo->prepare(
+            'INSERT INTO iframes(id,title,markets,blocks,created_at,updated_at,api_url,sport,enabled,root_path,columns_per_row,layout_config,catalog_url,item_limit,bookmakers)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        );
+        $insertAuto = $pdo->prepare(
+            'INSERT INTO iframes(title,markets,blocks,created_at,updated_at,api_url,sport,enabled,root_path,columns_per_row,layout_config,catalog_url,item_limit,bookmakers)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        );
+        foreach (array_values($templates) as $index => $template) {
+            $values = [
+                (string)$template['title'],
+                (string)$template['markets'],
+                '{"event_fields":[],"outcome_fields":[]}',
+                $now,
+                $now,
+                'https://api.the-odds-api.com/v4/sports/{sport}/odds/?apiKey={apiKey}&regions={regions}&markets={markets}&bookmakers={bookmakers}',
+                (string)$template['sport'],
+                1,
+                '$',
+                1,
+                '[]',
+                'https://api.the-odds-api.com/v4/sports/?apiKey={apiKey}',
+                2,
+                '',
+            ];
+            if ($replace && $index === 0) {
+                $insert->execute([1, ...$values]);
+            } else {
+                $insertAuto->execute($values);
+            }
+        }
+        app_db_commit_write($pdo);
+    } catch (Throwable $error) {
+        app_db_rollback_write($pdo);
+        throw $error;
+    }
+    return count($templates);
+}
+
+function sports_api_ensure_active_layouts(): int
+{
+    $templates = sports_api_active_layout_templates();
+    if (!$templates) return 0;
+
+    $existing = [];
+    foreach (sports_api_layouts_get_all() as $layout) {
+        $info = sports_api_layout_group_info($layout);
+        if ($info !== null) $existing[$layout['sport'] . ':' . $info['type']] = true;
+    }
+
+    $missing = [];
+    foreach ($templates as $template) {
+        $info = sports_api_layout_group_info($template);
+        if ($info === null) continue;
+        $key = $template['sport'] . ':' . $info['type'];
+        if (isset($existing[$key])) continue;
+        $missing[] = $template;
+        $existing[$key] = true;
+    }
+    return $missing ? sports_api_store_active_layout_templates($missing, false) : 0;
+}
+
+function sports_api_reset_saved_layouts(): int
+{
+    return sports_api_store_active_layout_templates(sports_api_active_layout_templates(), true);
+}
+
+function sports_api_sync_category_layout(int $id, array $layoutConfig): void
+{
+    $pdo = sports_api_pdo();
+    $source = sports_api_get($id);
+    $group = sports_api_layout_group_info($source);
+    if ($group === null) return;
+
+    $matchingIds = [];
+    foreach (sports_api_layouts_get_all() as $layout) {
+        if ((int)$layout['id'] === $id) continue;
+        $candidate = sports_api_layout_group_info($layout);
+        if ($candidate !== null && $candidate['key'] === $group['key']) {
+            $matchingIds[] = (int)$layout['id'];
+        }
+    }
+    if (!$matchingIds) return;
+
+    $placeholders = implode(',', array_fill(0, count($matchingIds), '?'));
+    $params = [json_encode($layoutConfig, JSON_THROW_ON_ERROR), time(), ...$matchingIds];
+    $pdo->prepare("UPDATE iframes SET layout_config=?, updated_at=? WHERE id IN ($placeholders)")->execute($params);
+}
+
 function sports_api_save(array $input): int
 {
     $row=sports_api_configure($input);$pdo=sports_api_pdo();
     $params=[$row['title'],$row['api_url'],$row['sport'],(int)$row['enabled'],$row['root_path'],$row['columns_per_row'],json_encode($row['layout_config'],JSON_THROW_ON_ERROR),$row['catalog_url'],$row['markets'],$row['bookmakers'],$row['item_limit'],time()];
-    if($row['id']){$params[]=$row['id'];$pdo->prepare('UPDATE iframes SET title=?,api_url=?,sport=?,enabled=?,root_path=?,columns_per_row=?,layout_config=?,catalog_url=?,markets=?,bookmakers=?,item_limit=?,updated_at=? WHERE id=?')->execute($params);return $row['id'];}
+    if($row['id']){
+        $params[]=$row['id'];
+        app_db_begin_write($pdo);
+        try {
+            $pdo->prepare('UPDATE iframes SET title=?,api_url=?,sport=?,enabled=?,root_path=?,columns_per_row=?,layout_config=?,catalog_url=?,markets=?,bookmakers=?,item_limit=?,updated_at=? WHERE id=?')->execute($params);
+            sports_api_sync_category_layout($row['id'], $row['layout_config']);
+            app_db_commit_write($pdo);
+        } catch (Throwable $error) {
+            app_db_rollback_write($pdo);
+            throw $error;
+        }
+        return $row['id'];
+    }
     $params[]=time();$pdo->prepare("INSERT INTO iframes(title,api_url,sport,enabled,root_path,columns_per_row,layout_config,catalog_url,markets,bookmakers,item_limit,updated_at,created_at,blocks) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'{\"event_fields\":[],\"outcome_fields\":[]}')")->execute($params);return (int)$pdo->lastInsertId();
 }
 
@@ -946,7 +1173,7 @@ function sports_api_layout_timestamp(mixed $value): int
 function sports_api_layouts_get_all(?string $sport = null, bool $onlyEnabled = false): array
 {
     $pdo = sports_api_pdo();
-    $sql = 'SELECT id, title, sport, enabled, columns_per_row, item_limit, api_url, markets, bookmakers, created_at, updated_at FROM iframes';
+    $sql = 'SELECT id, title, sport, enabled, columns_per_row, item_limit, api_url, layout_config, markets, bookmakers, created_at, updated_at FROM iframes';
     $where = [];
     $params = [];
     if ($sport !== null && $sport !== '') {
@@ -973,6 +1200,7 @@ function sports_api_layouts_get_all(?string $sport = null, bool $onlyEnabled = f
             'title' => $title,
             'sport' => (string)($row['sport'] ?? ''),
             'enabled' => (int)$row['enabled'],
+            'has_design' => trim((string)($row['layout_config'] ?? '')) !== '' && trim((string)$row['layout_config']) !== '[]',
             'columns_per_row' => (int)$row['columns_per_row'],
             'item_limit' => (int)($row['item_limit'] ?? 0),
             'markets' => (string)($row['markets'] ?? ''),
@@ -1006,6 +1234,11 @@ function sports_api_tree(array $options = []): array
 
     // 1. Fetch layouts
     $allLayouts = sports_api_layouts_get_all(null, $onlyEnabledLayouts);
+    if ($onlyEnabledLayouts) {
+        $allLayouts = array_values(array_filter($allLayouts, static fn(array $layout): bool => $layout['has_design']));
+    }
+    foreach ($allLayouts as &$layout) unset($layout['has_design']);
+    unset($layout);
     $layoutsBySport = [];
     foreach ($allLayouts as $layout) {
         $sportKey = $layout['sport'];
@@ -1045,7 +1278,6 @@ function sports_api_tree(array $options = []): array
         if (!isset($allowedCategoryIds[$catId])) continue;
         $sportKey = (string)$t['odds_sport_key'];
         $tournLayouts = $layoutsBySport[$sportKey] ?? [];
-        if (!$tournLayouts) continue;
 
         $tournamentItem = [
             'id' => (int)$t['id'],
@@ -1163,4 +1395,50 @@ function sports_api_import_layouts(string $json): array
         $pdo->commit();
     } catch (Throwable $e) { $pdo->rollBack();throw $e; }
     return $ids;
+}
+
+function sports_api_import_category_layout(string $json, int $sourceIndex, string $targetGroupKey): array
+{
+    if (strlen($json)>5*1024*1024) throw new InvalidArgumentException('Layout file must be 5 MB or smaller.');
+    try { $data=json_decode($json,true,64,JSON_THROW_ON_ERROR); }
+    catch (JsonException) { throw new InvalidArgumentException('Invalid layout JSON file.'); }
+    if (!is_array($data) || ($data['format']??null)!=='sports-layouts' || ($data['version']??null)!==1
+        || !is_array($data['layouts']??null) || !array_is_list($data['layouts']) || !$data['layouts'] || count($data['layouts'])>1000) {
+        throw new InvalidArgumentException('Choose a version 1 sports-layouts export containing 1–1000 layouts.');
+    }
+    if ($sourceIndex<0 || !isset($data['layouts'][$sourceIndex]) || !is_array($data['layouts'][$sourceIndex])) {
+        throw new InvalidArgumentException('Choose a saved layout from the uploaded file.');
+    }
+
+    sports_api_ensure_active_layouts();
+    $targetGroup = null;
+    foreach (sports_api_layout_groups() as $group) {
+        if ($group['key'] === $targetGroupKey) {
+            $targetGroup = $group;
+            break;
+        }
+    }
+    if ($targetGroup === null) throw new InvalidArgumentException('Choose an active sports category layout.');
+
+    $row = $data['layouts'][$sourceIndex];
+    if (!is_string($row['sport']??null) || !preg_match('/^[a-z0-9_]{1,100}$/D',$row['sport'])
+        || !is_string($row['markets']??'h2h')) {
+        throw new InvalidArgumentException('The selected saved layout has invalid sport or market settings.');
+    }
+    $layoutConfig = sports_api_validate_layout($row['layout_config']??null);
+    $ids = array_values(array_unique(array_map('intval',$targetGroup['ids'])));
+    if (!$ids) throw new InvalidArgumentException('The selected category has no active feeds.');
+
+    $pdo = sports_api_pdo();
+    app_db_begin_write($pdo);
+    try {
+        $placeholders = implode(',',array_fill(0,count($ids),'?'));
+        $params = [json_encode($layoutConfig,JSON_THROW_ON_ERROR),time(),...$ids];
+        $pdo->prepare("UPDATE iframes SET layout_config=?,updated_at=? WHERE id IN ($placeholders)")->execute($params);
+        app_db_commit_write($pdo);
+    } catch (Throwable $error) {
+        app_db_rollback_write($pdo);
+        throw $error;
+    }
+    return ['editor_id'=>(int)$targetGroup['editor_id'],'feed_count'=>count($ids)];
 }
