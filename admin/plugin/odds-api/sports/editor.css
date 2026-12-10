@@ -527,10 +527,6 @@
   }
 }
 
-.saved-layout-embed { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:240px; max-width:420px; }
-.saved-layout-embed input { flex:1 1 240px; width:100%; min-width:0; padding:8px 10px; font:inherit; color:var(--text); background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-sm); }
-.saved-layout-copy-status { font-size:0.85rem; color:var(--text-muted); }
-
 /* WordPress-style Row and Column Builder controls */
 .wp-row-header {
   display: flex;

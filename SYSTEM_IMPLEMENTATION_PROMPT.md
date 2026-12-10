@@ -19,7 +19,7 @@ Use this prompt inside **Google AI Studio Apps** ([aistudio.google.com/apps](htt
 ## Copy-Paste Prompt for Google AI Studio
 
 ```markdown
-You are building a production-ready, SEO-optimized frontend website (React + TypeScript + Tailwind CSS) that connects to an existing PHP CMS backend via its public REST APIs.
+You are building a production-ready, **mobile-first**, SEO-optimized frontend website (React + TypeScript + Tailwind CSS) that connects to an existing PHP CMS backend via its public REST APIs.
 
 ---
 
@@ -81,10 +81,16 @@ You are building a production-ready, SEO-optimized frontend website (React + Typ
 3. **Security & Privacy Rules**:
    - Never include, reference, or request admin endpoints (`/admin/*`) or server secrets (`SLOTSLAUNCH_API_SECRET`, `OPENROUTER_API_KEY`, `ADMIN_JWT_SECRET`, `BLOG_POST_API_KEY`) in frontend code or `VITE_*` variables.
    - Never construct signed SlotsLaunch iframe URLs on the client—always use `game.iframeUrl` or `GET /api/slotlaunch-embed.php`.
-4. **Design & UX Standards**:
-   - Match the layout polish, spacing, responsiveness, and visual hierarchy of the **Reference Website**, adapted cleanly for the brand's identity and keyword niche.
-   - Mobile-first responsive design (360px phones through 1440px+ desktops) with sticky mobile-friendly navigation, clean category/filter controls, skeleton loaders, clear empty states, and retryable error states.
-   - Fast performance & Core Web Vitals: lazy-load below-the-fold images (`loading="lazy" decoding="async"`), reserve explicit image aspect ratios (`aspect-video`, `aspect-[4/3]`, fixed avatar sizes) to eliminate CLS, and keep hero LCP lightweight.
+4. **Mobile-First Design & UX Standards (Strict Priority)**:
+   - **Design for mobile viewports (`360px–430px`) FIRST**, then progressively enhance upward using Tailwind's mobile-first breakpoints (`sm:`, `md:`, `lg:`, `xl:`)—never build a desktop layout squeezed onto mobile.
+   - **Zero horizontal page overflow** at `360px` width across all pages, cards, blog `content_html`, comparison tables (`overflow-x-auto` wrapper), and embedded iframes.
+   - **Thumb-friendly navigation & touch targets**:
+     - Minimum `44x44px` touch targets on all buttons, nav items, filter pills, and FAQ toggles.
+     - Compact sticky mobile header with brand logo + prominent **Login** / **Register** redirect buttons visible immediately (plus drawer menu or sticky bottom navigation bar on mobile for primary sections like Home, Games, Blogs, Sports, Support, respecting `env(safe-area-inset-bottom)`).
+     - Use single-row horizontally scrollable pill strips (`overflow-x-auto`, hidden scrollbar) for category/provider filters on mobile instead of tall wrapped filter walls.
+   - **Mobile readability & hierarchy**: clear typography scale (15–16px body text, comfortable line-height, concise hero above the fold on phones with immediate primary CTA), clean card grids (2-column compact game cards on mobile scaling to 3–5 columns on tablet/desktop; 1-column blog cards scaling to 2–3 columns).
+   - Match the visual polish, mood, and UX flow of the **Reference Website**, adapted cleanly for the brand's identity and keyword niche, with skeleton loaders, clear empty states, and retryable error states.
+   - **Mobile Core Web Vitals**: lazy-load below-the-fold images (`loading="lazy" decoding="async"`), reserve explicit image aspect ratios (`aspect-video`, `aspect-[4/3]`, fixed avatar sizes) to eliminate CLS, and keep mobile hero LCP lightweight without heavy blocking animations.
 
 ---
 
@@ -216,7 +222,8 @@ Integrate the following exact public endpoints from this project. Do not invent 
 
 #### D. Sports & Odds Layouts (Include When Site Has a Sports Section)
 - **`GET /odds-api/sports.php`**
-  - Query params (optional): `category` (slug/ID), `sport` (key), `only_active=1`, `view=layouts|categories`.
+  - Lists enabled, active tournaments in enabled sports categories, including tournaments without a saved layout.
+  - Optional query parameters include `category` (slug/ID), `sport` (key), and `view=layouts|categories`.
   - Response: `{ "ok": true, "categories": [{ "id", "name", "slug", "image_path", "tournaments": [{ "id", "title", "odds_sport_key", "layouts": [...] }] }], "layouts": [{ "id", "title", "sport", "columns_per_row", "embed_url", "embed_code", "api_url" }], "total_categories", "total_tournaments", "total_layouts" }`
 - **`GET /odds-api/sports-layout.php?id=<layoutId>&sport=<sportKey>&columns=<1|2|3>`**
   - Returns projected cards (`ok`, `enabled`, `title`, `columns`, `title_blocks`, `records`, `sports`, `sport`, `updatedAt`) — or embed directly using a responsive `<iframe src="/odds-api/?iframe=<id>" loading="lazy">` with `embed_url` from `/odds-api/sports.php`.
@@ -261,5 +268,5 @@ Before finishing, ensure:
 3. Blog detail pages render `blog.content_html`, `blog.about_author`, engagement buttons, and `faq_schema` JSON-LD.
 4. Game catalog and detail pages support search/provider/type filters, signed demo launch via `/api/slotlaunch-embed.php`, and non-blocking play tracking via `/game-api/game-play.php`.
 5. Login, Register, Play Now, and Promo Code buttons/routes redirect via `VITE_LOGIN_URL`, `VITE_REGISTER_URL`, `VITE_PLAYNOW_URL`, and `VITE_PROMO_REDIRECT_URL` (with full-page `<a href="/promo-code/<code>">` for server-managed promo links and fallback SPA redirect for preview) and fire non-blocking tracking to `/api/playnow-click.php`.
-6. Responsive layout verified across mobile and desktop with zero TypeScript errors, zero broken routes, and zero exposed backend secrets.
+6. Mobile-first layout verified starting at `360px`–`430px` (zero horizontal overflow, 44px+ tap targets, sticky mobile header/nav, responsive tables & iframes) and scaling cleanly to desktop (`1280px+`), with zero TypeScript errors, zero broken routes, and zero exposed backend secrets.
 ```

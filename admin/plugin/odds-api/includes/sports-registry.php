@@ -897,10 +897,12 @@ function sports_registry_sync_odds_sports(?callable $transport = null, array $op
         'categories_updated' => 0,
         'tournaments_created' => 0,
         'tournaments_updated' => 0,
+        'tournaments_disabled' => 0,
         'categories' => [],
     ];
 
     $now = time();
+    $seenKeys = [];
 
     foreach ($items as $item) {
         if (!is_array($item) && !is_object($item)) continue;
@@ -908,6 +910,7 @@ function sports_registry_sync_odds_sports(?callable $transport = null, array $op
 
         $key = trim((string) ($item['key'] ?? ''));
         if ($key === '') continue;
+        $seenKeys[$key] = true;
 
         // Group sports by API 'group' (fallback to sport key prefix if missing)
         $groupName = trim((string) ($item['group'] ?? ''));
@@ -976,6 +979,20 @@ function sports_registry_sync_odds_sports(?callable $transport = null, array $op
             $pdo->prepare('INSERT INTO competitions (id, sport_id, name, api_league_id, season, country, enabled, api_config, created_at, updated_at) VALUES (?, ?, ?, ?, "", "", 1, "{}", ?, ?) ON CONFLICT(id) DO UPDATE SET sport_id=excluded.sport_id, name=excluded.name, api_league_id=excluded.api_league_id, updated_at=excluded.updated_at')
                 ->execute([$tId, $catId, $apiTitle, $key, $now, $now]);
         } catch (Throwable) {}
+    }
+
+    if (!$seenKeys) {
+        throw new RuntimeException('The Odds API returned no usable sport keys; existing tournament statuses were left unchanged.');
+    }
+
+    $enabledTournaments = $pdo->query('SELECT id, odds_sport_key FROM tournaments WHERE enabled = 1')->fetchAll();
+    foreach ($enabledTournaments as $tournament) {
+        if (isset($seenKeys[(string)$tournament['odds_sport_key']])) continue;
+        tournament_save([
+            'id' => (int)$tournament['id'],
+            'enabled' => 0,
+        ]);
+        $stats['tournaments_disabled']++;
     }
 
     return $stats;

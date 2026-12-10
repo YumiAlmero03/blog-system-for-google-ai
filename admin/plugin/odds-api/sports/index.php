@@ -4,30 +4,25 @@ require_once __DIR__ . '/../../../includes/auth.php';
 require_admin();
 require_once __DIR__ . '/../includes/sports-api.php';
 $error='';
-if (($_SERVER['REQUEST_METHOD']??'')==='GET' && ($_GET['action']??'')==='download') {
-    try {
-        $id=$_GET['id']??'all';
-        if (!is_string($id) || ($id!=='all' && !preg_match('/^[1-9][0-9]*$/D',$id))) throw new InvalidArgumentException('Invalid layout ID.');
-        $ids=$id==='all' ? sports_api_pdo()->query('SELECT id FROM iframes ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) : [(int)$id];
-        $json=json_encode(sports_api_export_layouts($ids),JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
-        header('Content-Type: application/json');header('Cache-Control: no-store');header('X-Content-Type-Options: nosniff');
-        header('Content-Disposition: attachment; filename="sports-layouts-'.$id.'.json"');
-        echo $json;exit;
-    } catch (OutOfBoundsException) { http_response_code(404);exit('Layout not found.'); }
-    catch (InvalidArgumentException $e) { http_response_code(422);exit(h($e->getMessage())); }
-}
-
-$defaults=['id'=>0,'title'=>'New layout','api_url'=>'https://api.the-odds-api.com/v4/sports/{sport}/odds/?apiKey={apiKey}&regions={regions}&markets={markets}&bookmakers={bookmakers}','sport'=>'basketball_nba','enabled'=>true,'root_path'=>'$','columns_per_row'=>1,'layout_config'=>[],'catalog_url'=>'https://api.the-odds-api.com/v4/sports/?apiKey={apiKey}','markets'=>'h2h','bookmakers'=>''];
 if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     require_valid_csrf();
     $preview=($_POST['action']??'')==='preview';
     try {
-        if (($_POST['action']??'')==='import') {
+        if (($_POST['action']??'')==='reset-active-layouts') {
+            $created=sports_api_reset_saved_layouts();
+            csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id=1&reset='.$created,true,303);exit;
+        }
+        if (($_POST['action']??'')==='import-designs') {
             $file=$_FILES['layout_file']??null;
-            if (!is_array($file) || ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']??'')) throw new InvalidArgumentException('Choose a valid layout JSON upload.');
+            if (!is_array($file) || ($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name']??'')) throw new InvalidArgumentException('Choose a valid saved sports-layout JSON file.');
             if (($file['size']??0)>5*1024*1024) throw new InvalidArgumentException('Layout file must be 5 MB or smaller.');
-            $ids=sports_api_import_layouts((string)file_get_contents($file['tmp_name']));
-            csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id='.$ids[0].'&imported='.count($ids),true,303);exit;
+            $json=file_get_contents($file['tmp_name']);
+            if (!is_string($json)) throw new InvalidArgumentException('The uploaded layout file could not be read.');
+            $sourceIndex=filter_var($_POST['source_index']??'',FILTER_VALIDATE_INT);
+            $targetGroup=$_POST['target_group']??'';
+            if($sourceIndex===false||$sourceIndex<0||!is_string($targetGroup))throw new InvalidArgumentException('Choose a saved layout and destination category.');
+            $result=sports_api_import_category_layout($json,$sourceIndex,$targetGroup);
+            csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id='.$result['editor_id'].'&imported=1&feeds='.$result['feed_count'],true,303);exit;
         }
         if ($preview) {
             $config=sports_api_configure($_POST);
@@ -36,14 +31,6 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $root=sports_api_root($source['data'],$config['root_path']);
             header('Content-Type: application/json');header('Cache-Control: no-store');
             echo json_encode(['ok'=>true,'fields'=>sports_api_discover($root),'raw_data'=>array_slice(is_array($root)?$root:[$root],0,10),'preview'=>sports_api_project($root,$config['layout_config'],$config['columns_per_row'])],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);exit;
-        }
-        if(($_POST['action']??'')==='duplicate'){
-            $sourceId=filter_var($_POST['id']??'',FILTER_VALIDATE_INT);if($sourceId===false||$sourceId<1)throw new InvalidArgumentException('Invalid configuration ID.');
-            $copyId=sports_api_duplicate($sourceId);csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id='.$copyId.'&duplicated=1',true,303);exit;
-        }
-        if(($_POST['action']??'')==='delete'){
-            $deleteId=filter_var($_POST['id']??'',FILTER_VALIDATE_INT);if($deleteId===false||$deleteId<1)throw new InvalidArgumentException('Invalid configuration ID.');
-            sports_api_delete($deleteId);csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?deleted=1',true,303);exit;
         }
         if(($_POST['action']??'')!=='save')throw new InvalidArgumentException('Invalid action.');
         $id=sports_api_save($_POST);csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id='.$id.'&saved=1',true,303);exit;
@@ -54,7 +41,8 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
 }
 try {
     $id=$_GET['id']??'1';if(!is_string($id)||!preg_match('/^[1-9][0-9]{0,9}$/D',$id))throw new InvalidArgumentException();
-    $config=isset($_GET['new'])?$defaults:sports_api_get((int)$id);
+    sports_api_ensure_active_layouts();
+    $config=sports_api_get((int)$id);
     $availableSports = sports_api_available_sports(null, true);
     if(empty($config['sport'])) { $config['sport'] = 'basketball_nba'; }
     if (!empty($config['sport']) && !in_array($config['sport'], array_column($availableSports, 'key'), true)) {
@@ -70,23 +58,55 @@ try {
             ];
         }
     }
-    $rows=sports_api_pdo()->query('SELECT id,title,enabled,columns_per_row FROM iframes ORDER BY id DESC')->fetchAll();
+    $layoutGroups=sports_api_layout_groups();
+    $currentLayoutGroup=null;
+    foreach($layoutGroups as $group){
+        if(in_array((int)$config['id'],$group['ids'],true)){$currentLayoutGroup=$group;break;}
+    }
 } catch(Throwable $e){http_response_code(404);exit('Configuration unavailable.');}
-$title='Sport / Competition';require __DIR__ . '/../../../partials/support-head.php';
+$title='Sports Category Layouts';require __DIR__ . '/../../../partials/support-head.php';
 ?>
 <link rel="stylesheet" href="/admin/plugin/odds-api/sports/editor.css">
-<p><a href="/admin/plugin/odds-api/">Odds API</a> / Sport / Competition · <a href="/admin/plugin/odds-api/registry/">Sports Registry</a> · <a href="?new=1">New layout</a> · <a href="/admin/plugin/odds-api/settings.php">Provider credentials</a></p>
+<p><a href="/admin/plugin/odds-api/">Odds API</a> / Sports Category Layouts · <a href="/admin/plugin/odds-api/registry/">Sports Registry</a> · <a href="/admin/plugin/odds-api/settings.php">Provider credentials</a></p>
 <?php if($error):?><p role="alert"><?=h($error)?></p><?php endif ?>
 <?php if(isset($_GET['saved'])):?><p role="status">Layout saved.</p><?php endif ?>
-<?php if(isset($_GET['duplicated'])):?><p role="status">Layout duplicated. The copy is switched off until you turn it on and save.</p><?php endif ?>
-<?php if(isset($_GET['deleted'])):?><p role="status">Layout deleted.</p><?php endif ?>
+<?php if(isset($_GET['reset'])):?><p role="status">Old saved layouts were deleted. <?= (int)$_GET['reset'] ?> blank feed layouts were created for active sports. They remain unpublished until you save a visual design.</p><?php endif ?>
+<?php if(isset($_GET['imported'])):?><p role="status">Selected design imported into <?=h($currentLayoutGroup ? $currentLayoutGroup['category'].' — '.ucfirst($currentLayoutGroup['type']) : 'the selected category')?> and applied to <?=(int)($_GET['feeds']??0)?> active feed(s).</p><?php endif ?>
+<h2>Design active sports</h2>
+<p>Choose an active sports category to create its shared visual design. Saving copies only the visual layout to every feed in that group; each feed keeps its own sport key, API URL, markets, bookmakers and other settings. Outrights are separate designs.</p>
+<form method="post" class="support-actions" data-confirm="This permanently deletes every saved iframe/layout row and replaces them with blank feeds for currently enabled active registry tournaments. Existing custom iframe embeds will stop working. This cannot be undone.">
+<?=csrf_input()?><input type="hidden" name="action" value="reset-active-layouts">
+<button type="submit" class="btn btn-danger btn-sm">Delete old layouts and rebuild active sports</button>
+</form>
+<h3>Import saved designs</h3>
+<p>Choose one saved design from a version 1 sports-layout JSON export and the active category/type to receive it. Only visual blocks are imported; feed URLs, IDs and provider settings remain unchanged.</p>
+<form method="post" id="import-design-form" enctype="multipart/form-data" class="support-actions">
+<?=csrf_input()?><input type="hidden" name="action" value="import-designs">
+<label>Saved layout JSON <input type="file" id="import-layout-file" name="layout_file" accept="application/json,.json" required></label>
+<label>Layout in file<select id="import-source-index" name="source_index" required disabled><option value="" selected disabled>Choose a file first</option></select></label>
+<label>Destination category/type<select name="target_group" required><option value="" selected disabled>Choose a destination</option><?php foreach($layoutGroups as $group):?><option value="<?=h($group['key'])?>"><?=h($group['category'].' — '.ucfirst($group['type']))?></option><?php endforeach ?></select></label>
+<p id="import-layout-status" role="status" aria-live="polite">Upload a saved JSON file to choose a design.</p>
+<button type="submit" class="btn btn-primary btn-sm">Import selected design</button>
+</form>
+<?php if($layoutGroups): ?>
+<div class="support-table"><table><thead><tr><th>Sports category</th><th>Layout type</th><th>Feeds sharing the layout</th><th>Action</th></tr></thead><tbody>
+<?php foreach($layoutGroups as $group): ?>
+<tr><td><?=h($group['category'])?></td><td><?=h(ucfirst($group['type']))?></td><td><?=count($group['ids'])?></td><td><a href="?id=<?=(int)$group['editor_id']?>">Edit category layout</a></td></tr>
+<?php endforeach ?>
+</tbody></table></div>
+<?php else: ?>
+<p>No enabled active registry tournaments are available to design. Enable the sports categories and tournaments in Sports Registry first.</p>
+<?php endif ?>
+<?php if($currentLayoutGroup): ?>
+<p role="status"><strong>Editing shared layout:</strong> <?=h($currentLayoutGroup['category'])?> — <?=h(ucfirst($currentLayoutGroup['type']))?>. Saving will update the visual layout on <?=count($currentLayoutGroup['ids'])?> matching iframe<?=count($currentLayoutGroup['ids'])===1?'':'s'?>.</p>
+<?php endif ?>
 <form method="post" id="layout-form">
 <?=csrf_input()?><input type="hidden" name="action" value="save"><input type="hidden" name="id" value="<?=(int)$config['id']?>">
 <input type="hidden" name="layout_config" id="layout-json" value="<?=h(json_encode($config['layout_config'],JSON_THROW_ON_ERROR))?>">
 <input type="hidden" name="item_limit" id="item-limit-input" value="<?=(int)($config['item_limit']??2)?>">
 <div class="api-settings">
 <label class="api-field-span-2">Name<input name="name" required maxlength="200" value="<?=h($config['title'])?>"></label>
-<label><span>Sport <span style="color:#ef4444">*</span></span>
+<label><span>API source sport <span style="color:#ef4444">*</span></span>
   <select name="sport" id="sport-select" required>
     <option value="" disabled <?=empty($config['sport'])?'selected':''?>>Select a sport…</option>
     <?php
@@ -265,21 +285,5 @@ try {
 <div id="inspector" style="display:none;"></div>
 </form>
 <?php if($config['id']):?><h2>Embed</h2><p><a href="/odds-api/?iframe=<?=(int)$config['id']?>" target="_blank" rel="noopener">Open saved iframe</a>. Use your full site address in the embed URL on another website.</p><textarea readonly aria-label="Embed code"><?=h('<iframe src="/odds-api/?iframe='.(int)$config['id'].'" title="'.h($config['title']).'" width="100%" height="650" style="border:0" loading="lazy"></iframe>')?></textarea><?php endif ?>
-<h2>Saved layouts</h2>
-<?php if(isset($_GET['imported'])): ?><p role="status"><?= (int)$_GET['imported'] ?> layouts imported as new layouts, switched off. Review and enable them when ready.</p><?php endif; ?>
-<p><a class="btn btn-secondary btn-sm" href="?action=download&amp;id=all">Download all layouts</a></p>
-<form method="post" enctype="multipart/form-data" class="support-actions">
-<?=csrf_input()?><input type="hidden" name="action" value="import">
-<label>Import layouts (JSON, up to 5 MB) <input type="file" name="layout_file" accept="application/json,.json" required></label>
-<button class="btn btn-primary btn-sm" type="submit">Import layouts</button>
-</form>
-<p>Imports create new layouts switched off. Existing layouts stay unchanged. Configure provider credentials and register the matching tournaments on the destination site.</p>
-<div class="support-table"><table data-paginate data-pagination-label="Saved layouts"><thead><tr><th>Name</th><th>Status</th><th>Columns</th><th>Iframe</th><th>Action</th></tr></thead><tbody><?php foreach($rows as $row):?><tr><td><?=h($row['title'])?></td><td><?=$row['enabled']?'On':'Off'?></td><td><?=(int)$row['columns_per_row']?></td><td>
-<div class="saved-layout-embed" data-iframe-id="<?=(int)$row['id']?>" data-iframe-title="<?=h($row['title'])?>">
-<input type="text" readonly aria-label="Iframe code for <?=h($row['title'])?>" value="<?=h('<iframe src="/odds-api/?iframe='.(int)$row['id'].'" title="'.h($row['title']).'" width="100%" height="650" style="border:0" loading="lazy"></iframe>')?>">
-<button type="button" class="btn btn-secondary btn-sm" data-copy-iframe>Copy iframe</button>
-<span class="saved-layout-copy-status" role="status" aria-live="polite"></span>
-</div>
-</td><td><a href="?id=<?=(int)$row['id']?>">Edit</a> · <a href="?action=download&amp;id=<?=(int)$row['id']?>">Download</a> · <form method="post" style="display:inline"><?=csrf_input()?><input type="hidden" name="action" value="duplicate"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><button type="submit" class="btn btn-secondary btn-sm">Duplicate</button></form><?php if((int)$row['id']!==1):?> · <form method="post" style="display:inline" data-confirm="Delete layout “<?=h($row['title'])?>”? Any iframe embedding it will stop working. This cannot be undone."><?=csrf_input()?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?=(int)$row['id']?>"><button type="submit" class="btn btn-danger btn-sm">Delete</button></form><?php endif ?></td></tr><?php endforeach ?></tbody></table></div>
-<script src="/admin/plugin/odds-api/sports/saved-layouts.js" defer></script>
+<script src="/admin/plugin/odds-api/sports/import-designs.js" defer></script>
 <script type="module" src="/admin/plugin/odds-api/sports/editor.js"></script></main></body></html>

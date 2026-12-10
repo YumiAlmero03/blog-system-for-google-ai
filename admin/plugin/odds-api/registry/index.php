@@ -29,11 +29,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'sync_odds_sports') {
             $syncStats = sports_registry_sync_odds_sports();
             $notice = sprintf(
-                'Synced sports from The Odds API: %d categories created, %d updated; %d tournaments created, %d updated.',
+                'Synced sports from The Odds API: %d categories created, %d updated; %d tournaments created, %d updated, %d disabled because they are absent from /v4/sports/.',
                 $syncStats['categories_created'],
                 $syncStats['categories_updated'],
                 $syncStats['tournaments_created'],
-                $syncStats['tournaments_updated']
+                $syncStats['tournaments_updated'],
+                $syncStats['tournaments_disabled']
             );
             $syncDetails = $syncStats;
             csrf_rotate();
