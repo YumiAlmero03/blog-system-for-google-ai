@@ -25,6 +25,8 @@ function blog_post_list_cache_key(int $count, int $page, ?string $category): str
         'category' => $category,
         'status' => 'published',
         'dbMtime' => $dbMtime,
+        'appBasePath' => app_base_path(),
+        'siteBaseUrl' => site_base_url(),
     ], JSON_UNESCAPED_SLASHES));
 }
 

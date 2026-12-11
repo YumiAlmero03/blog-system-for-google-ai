@@ -99,14 +99,14 @@ if (!-f $request_filename) {
 location ~* "^__APP_PATTERN__/admin/.*\.(?:avif|css|gif|ico|jpe?g|js|json|map|mjs|png|svg|webp|woff2?)$" {
     try_files $uri =404;
 }
-
-location ~* "^/uploads/.+\.(?:avif|gif|jpe?g|png|svg|webp)$" {
-    try_files $uri __UPLOAD_MOUNT____APP_BASE__/admin$uri =404;
-}
 NGINX;
 
     if ($basePath !== '') {
         $config .= "\n\n" . <<<'NGINX'
+location ~* "^__APP_PATTERN__(?<bloggerist_upload>/uploads/.+\.(?:avif|gif|jpe?g|png|svg|webp))$" {
+    try_files $uri __APP_BASE__/admin$bloggerist_upload $bloggerist_upload =404;
+}
+
 rewrite "^__APP_PATTERN__/login/?$" __APP_BASE__/admin/login.php last;
 
 # Map legacy root URLs only when a physical root file or directory is absent.
@@ -119,6 +119,12 @@ if (!-e $request_filename) {
 }
 NGINX;
     }
+
+    $config .= "\n\n" . <<<'NGINX'
+location ~* "^/uploads/.+\.(?:avif|gif|jpe?g|png|svg|webp)$" {
+    try_files $uri __UPLOAD_MOUNT____APP_BASE__/admin$uri =404;
+}
+NGINX;
 
     return strtr($config, [
         '__APP_BASE__' => $basePath,

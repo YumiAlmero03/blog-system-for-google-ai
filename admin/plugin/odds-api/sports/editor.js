@@ -1753,7 +1753,7 @@ function updateLivePreview() {
   const dataSource = getActiveSampleData();
 
   const payload = projectLayoutLocally(dataSource, nodes, cols, limit);
-  renderLayout(previewContainer, payload);
+  renderLayout(previewContainer, payload, previewHost.dataset.appBasePath);
 }
 
 function getMatchCardPreset() {

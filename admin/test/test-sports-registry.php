@@ -463,8 +463,8 @@ try {
         '24. Sports Categories table has participant column removed and Tournaments table moved off index.php'
     );
     check(
-        str_contains($indexHtml, 'registration.php?sport=') &&
-        str_contains($indexHtml, 'edit.php?id='),
+        str_contains($indexHtml, "app_url('/admin/plugin/odds-api/registry/registration.php')) ?>?sport=") &&
+        str_contains($indexHtml, "app_url('/admin/plugin/odds-api/registry/edit.php')) ?>?id="),
         '25. Sports Categories page links to Tournaments list and Edit Sports Category'
     );
 

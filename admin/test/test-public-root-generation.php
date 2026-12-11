@@ -171,6 +171,7 @@ try {
     pub_check(!file_exists($missingOutput) && !str_contains($nginx, 'Public output directory:'), 'Printing Nginx config skips SEO file generation');
     pub_check(str_contains($nginx, '^/bloggerist/admin/.*\.(?:avif|css|') && str_contains($nginx, '/bloggerist/admin/login.php last;'), 'Mounted admin assets and login use APP_BASE_PATH');
     pub_check(str_contains($nginx, 'try_files $uri /bloggerist$uri /bloggerist/admin$uri =404;'), 'Root image URLs fall back to bundled uploads');
+    pub_check(str_contains($nginx, '^/bloggerist(?<bloggerist_upload>/uploads/') && str_contains($nginx, 'try_files $uri /bloggerist/admin$bloggerist_upload $bloggerist_upload =404;'), 'Mounted image URLs check application uploads and legacy locations');
     pub_check(str_contains($nginx, 'settings/seo|slotlaunch-embed') && !str_contains($nginx, 'sports-tv'), 'Legacy root aliases target Bloggerist APIs');
 
     preg_match_all('#^if \(\$uri ~\* "([^"]+)"\) \{\n    return 404;#m', $nginx, $denyRules);
@@ -183,11 +184,11 @@ try {
         return false;
     };
     pub_check($nginxDenies('/bloggerist/admin/.env') && $nginxDenies('/admin/plugin/games/includes/storage.php'), 'Nginx rules guard mounted private files and legacy internal scripts');
-    pub_check($nginxDenies('/bloggerist/admin/uploads/blogs/item.php') && !$nginxDenies('/bloggerist/admin/style.css'), 'Nginx rules block executable uploads and allow admin styles');
+    pub_check($nginxDenies('/bloggerist/admin/uploads/blogs/item.php') && $nginxDenies('/bloggerist/uploads/logos/item.php') && !$nginxDenies('/bloggerist/uploads/logos/item.webp') && !$nginxDenies('/bloggerist/admin/style.css'), 'Nginx rules block executable uploads and allow mounted images and admin styles');
 
     putenv('APP_BASE_PATH=/');
     $nginx = pub_run_seo_generator('--nginx-config');
-    pub_check(str_contains($nginx, '^/admin/.*\.(?:avif|css|') && !str_contains($nginx, '/bloggerist/'), 'Root installation uses root-level Nginx rules');
+    pub_check(str_contains($nginx, '^/admin/.*\.(?:avif|css|') && !str_contains($nginx, 'bloggerist_upload') && !str_contains($nginx, '/bloggerist/'), 'Root installation uses root-level Nginx rules');
 
     echo "PASS: {$checks} public root generation checks\n";
 } finally {

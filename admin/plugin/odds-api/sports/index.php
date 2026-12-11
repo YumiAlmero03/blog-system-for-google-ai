@@ -274,7 +274,7 @@ try {
           <p class="canvas-section-title">View section</p>
           <span class="canvas-section-badge">Live Preview Output</span>
         </div>
-        <div class="view-section-canvas" id="layout-preview"></div>
+        <div class="view-section-canvas" id="layout-preview" data-app-base-path="<?= h(app_base_path()) ?>"></div>
       </section>
     </div>
   </div>

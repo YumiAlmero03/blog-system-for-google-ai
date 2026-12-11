@@ -13,6 +13,9 @@ if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 $dir = sys_get_temp_dir() . '/public-details-' . bin2hex(random_bytes(6)); mkdir($dir,0700);
 putenv('APP_STORAGE_DIR=' . $dir);
 putenv('SITE_BASE_URL=https://example.test');
+putenv('SLOTSLAUNCH_API_KEY=fixture-api-key');
+putenv('SLOTSLAUNCH_API_SECRET=fixture-signing-secret');
+putenv('SLOTSLAUNCH_SITE_DOMAIN=example.test');
 require_once __DIR__ . '/../includes/public-detail.php';
 require_once __DIR__ . '/../includes/blog-renderer.php';
 function check_detail(bool $condition,string $message): void { if (!$condition) throw new RuntimeException($message); }
@@ -117,6 +120,18 @@ MD;
         $insert->execute([$slug,$slug,'Title','Guides','Author','Excerpt',$markdown,'/uploads/blogs/test.webp',$status,'',$schedule,time(),time()]);
     }
     $pdo->exec("UPDATE blog_posts SET seo_title='SEO title for search', focus_keyphrase='test guide', countdown_title='Offer', countdown_end_text='Ended' WHERE slug='public'");
+    $profileImage = '/uploads/blogs/' . str_repeat('a', 32) . '.webp';
+    $pdo->prepare('INSERT INTO admin_users(username,display_name,password_hash,created_at,updated_at,profile_image) VALUES(?,?,?,?,?,?)')
+        ->execute(['fixture-writer', 'Fixture Writer', '', time(), time(), $profileImage]);
+    $pdo->prepare("UPDATE blog_posts SET writer_id=? WHERE slug='public'")->execute([$pdo->lastInsertId()]);
+
+    putenv('APP_BASE_PATH=/');
+    check_detail(writer_image_url($profileImage) === 'https://example.test' . $profileImage, 'Root writer image URL');
+    putenv('APP_BASE_PATH=/bloggerist');
+    putenv('SITE_BASE_URL=https://example.test:8443/bloggerist');
+    check_detail(writer_image_url($profileImage) === 'https://example.test:8443/bloggerist' . $profileImage, 'Mounted writer image keeps the origin port and includes the mount once');
+    putenv('SITE_BASE_URL=https://example.test');
+
     // Exercise the actual API adapter, not just the shared rendering function.
     $runner = '$_SERVER["REQUEST_METHOD"]="GET"; $_GET["slug"]="public"; require ' . var_export(dirname(__DIR__,2).'/api/blog.php',true) . ';';
     $process = proc_open([PHP_BINARY,'-r',$runner],[1=>['pipe','w'],2=>['pipe','w']],$pipes);
@@ -127,6 +142,8 @@ MD;
     $apiPayload = json_decode($apiOutput,true,512,JSON_THROW_ON_ERROR);
     check_detail(isset($apiPayload['blog']['content_html']),'Blog API contains rendered content');
     $detail=$apiPayload['blog'];
+    $expectedProfileImage = 'https://example.test/bloggerist' . $profileImage;
+    check_detail($detail['writer']['profile_image'] === $expectedProfileImage && $detail['about_author']['profile_image'] === $expectedProfileImage, 'Blog API profile image uses the mounted upload path in both writer fields');
     check_detail($detail['seoTitle']==='SEO title for search' && $detail['focusKeyphrase']==='test guide','Blog API includes saved SEO metadata');
     check_detail($detail['id']==='public' && $detail['content']===$markdown,'Blog API includes ID and original content');
     foreach (['categoryId','categoryName','categoryLabel','tagIds','writerId','status','isPublic','date','scheduledAt','createdAt','views','likes','dislikes','countdownEnabled','countdownTarget','countdownTitle','countdownEndText'] as $key) check_detail(array_key_exists($key,$detail),'Blog API metadata '.$key);

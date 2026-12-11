@@ -18,6 +18,8 @@ In aaPanel, open the site's Nginx configuration. Add the generated rules inside 
 
 Check the configuration with `nginx -t`, reload it in aaPanel, and open `/bloggerist/admin/login.php` and `/bloggerist/admin/style.css`.
 
+The Odds iframe uses `/bloggerist/uploads/` for local images when `APP_BASE_PATH` is `/bloggerist`. Apply the generated Nginx rules to serve that path and support images saved in `admin/uploads/` or the public root's `uploads/` directory.
+
 ## settimg up chat in aapane'
 ### step 1:
 install chat socket from npm

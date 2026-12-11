@@ -94,7 +94,9 @@ $title = 'Users'; require __DIR__ . '/partials/support-head.php';
    const payload = await response.json();
    if (payload.csrfToken) document.querySelectorAll('input[name="csrf_token"]').forEach(input => { input.value = payload.csrfToken; });
    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Image upload failed.');
-   form.elements.profile_image.value = payload.path; preview.src = payload.path; preview.hidden = false;
+   form.elements.profile_image.value = payload.path;
+   preview.src = <?= json_encode(app_base_path(), JSON_UNESCAPED_SLASHES) ?> + payload.path;
+   preview.hidden = false;
    status.textContent = 'Picture uploaded. Save writer information to apply.';
   } catch (error) { status.textContent = error.message; }
   finally { uploading = false; upload.disabled = remove.disabled = false; upload.value = ''; }

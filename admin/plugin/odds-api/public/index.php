@@ -28,7 +28,9 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
       </div>
       <button id="refresh" type="button" class="secondary-glass-button px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50">Refresh</button>
     </header>
-    <div id="events" class="w-full" data-layout-url="<?= htmlspecialchars(app_url('/odds-api/sports-layout.php'), ENT_QUOTES, 'UTF-8') ?>"></div>
+    <div id="events" class="w-full"
+         data-layout-url="<?= htmlspecialchars(app_url('/odds-api/sports-layout.php'), ENT_QUOTES, 'UTF-8') ?>"
+         data-app-base-path="<?= htmlspecialchars(app_base_path(), ENT_QUOTES, 'UTF-8') ?>"></div>
   </main>
 </body>
 </html>

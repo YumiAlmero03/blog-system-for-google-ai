@@ -112,7 +112,24 @@ function blogs_add_writers(PDO $pdo, array $posts, bool $detail = true): array
 
 function writer_image_url(string $path): string
 {
-    return preg_match('~^/uploads/blogs/[a-f0-9]{32}\.(?:jpg|png|webp|avif)$~D',$path) ? public_url($path) : '';
+    if (!preg_match('~^/uploads/blogs/[a-f0-9]{32}\.(?:jpg|png|webp|avif)$~D', $path)) {
+        return '';
+    }
+
+    $appPath = app_base_path();
+    $baseUrl = site_base_url();
+    if ($appPath !== '') {
+        // The application mount is relative to the site's origin.
+        $site = parse_url($baseUrl);
+        if (isset($site['scheme'], $site['host'])) {
+            $baseUrl = $site['scheme'] . '://' . $site['host'];
+            if (isset($site['port'])) {
+                $baseUrl .= ':' . $site['port'];
+            }
+        }
+    }
+
+    return public_url($appPath . $path, $baseUrl);
 }
 
 function writer_validate_image(mixed $path): string

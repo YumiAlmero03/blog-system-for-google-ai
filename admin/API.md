@@ -109,6 +109,8 @@ Rendered tables fill the content width and wrap cell text, with horizontal overf
 
 `blog.about_author` contains the selected writer's full public profile: `name` (written name, falling back to display name), `role_name`, `profile_image`, `bio`, and `socials` (ordered objects with `platform`, `url`, and `label`). It reflects the current profile selected by the post's `writer_id`; `blog.writer` retains the same fields for compatibility. Without a selected writer, the legacy author name (or `Editorial Team`) is used with empty profile fields and an empty social list. Account credentials and administrative fields are excluded. Access remains public; no new request parameters are required.
 
+Writer `profile_image` URLs in the detail and list responses include the configured `APP_BASE_PATH` for mounted uploads, such as `https://example.com/bloggerist/uploads/blogs/…`.
+
 `GET` or `POST /api/blog-public-token.php`: no required fields. Returns `ok`, `token`, and `expiresIn` (300 seconds). The token has audience `blog-post-list` and scope `blog:read`. It requires a configured `BLOG_API_JWT_SECRET` of at least 32 characters. The current blog list does not require this token.
 
 ## Public write endpoints
