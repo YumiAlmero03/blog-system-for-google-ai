@@ -13,15 +13,19 @@ function safeUrl(url) {
   return '';
 }
 
-function imageUrl(url, appBasePath) {
+function imageUrl(url, uploadBase) {
   const src = safeUrl(url);
-  if (!src || !appBasePath) return src;
+  if (!src) return src;
 
   try {
     const parsed = new URL(src, window.location.origin);
-    if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/uploads/')
-        && !parsed.pathname.startsWith(appBasePath + '/uploads/')) {
-      return appBasePath + parsed.pathname + parsed.search + parsed.hash;
+    if (parsed.origin !== window.location.origin && parsed.origin !== uploadBase.origin) return src;
+
+    if (parsed.pathname.startsWith(uploadBase.pathname)) {
+      return uploadBase.origin + parsed.pathname + parsed.search + parsed.hash;
+    }
+    if (parsed.pathname.startsWith('/uploads/')) {
+      return uploadBase.href + parsed.pathname.slice('/uploads/'.length) + parsed.search + parsed.hash;
     }
   } catch {
     return src;
@@ -171,7 +175,7 @@ function getButtonWidthClass(width) {
   return '';
 }
 
-function renderBlockNode(block, target, appBasePath) {
+function renderBlockNode(block, target, uploadBase) {
   if (block.type === 'container') {
     const isRow = (block.direction || 'row') === 'row';
     let alignClass = '';
@@ -183,7 +187,7 @@ function renderBlockNode(block, target, appBasePath) {
     if (block.label) wrap.dataset.label = block.label;
     if (block.width) applyWidth(wrap, block.width);
     for (const child of block.blocks || []) {
-      renderBlockNode(child, wrap, appBasePath);
+      renderBlockNode(child, wrap, uploadBase);
     }
     target.append(wrap);
   } else if (block.type === 'loop') {
@@ -192,7 +196,7 @@ function renderBlockNode(block, target, appBasePath) {
       group.append(element('p', 'api-group-title text-xs uppercase tracking-wider font-bold text-emerald-400 mb-2 border-b border-white/10 pb-1', block.label));
     }
     if (block.width) applyWidth(group, block.width);
-    group.append(grid(block.items || [], block.columns, block.direction || 'grid', appBasePath));
+    group.append(grid(block.items || [], block.columns, block.direction || 'grid', uploadBase));
     target.append(group);
   } else if (block.type === 'button') {
     const align = block.align || 'center';
@@ -277,7 +281,7 @@ function renderBlockNode(block, target, appBasePath) {
     if (block.width) applyWidth(textNode, block.width);
     target.append(textNode);
   } else if (block.type === 'image') {
-    const src = imageUrl(block.url, appBasePath);
+    const src = imageUrl(block.url, uploadBase);
     const isTeam = isTeamImageSource(block.image_source);
     if (src || isTeam) {
       const align = block.align || (block.section === 'loop' ? 'left' : 'center');
@@ -295,7 +299,7 @@ function renderBlockNode(block, target, appBasePath) {
       if (src) {
         const img = document.createElement('img');
         img.className = 'api-img object-contain flex-shrink-0 ' + sizeClasses;
-        const fallback = imageUrl(block.fallback_url, appBasePath);
+        const fallback = imageUrl(block.fallback_url, uploadBase);
         let triedFallback = false;
         img.addEventListener('error', () => {
           if (!triedFallback && fallback && fallback !== src) {
@@ -355,7 +359,7 @@ function renderBlockNode(block, target, appBasePath) {
   }
 }
 
-function grid(items, columns, direction, appBasePath) {
+function grid(items, columns, direction, uploadBase) {
   const isRow = direction === 'row';
   const colCount = Math.min(4, Math.max(1, Number(columns) || 1));
   const colClass = colCount === 4 ? 'grid-cols-4' : colCount === 3 ? 'grid-cols-3' : colCount === 2 ? 'grid-cols-2' : 'grid-cols-1';
@@ -365,38 +369,40 @@ function grid(items, columns, direction, appBasePath) {
   for (const item of items) {
     const card = element('section', 'api-card nexa-card rounded-xl p-4 shadow-sm hover:border-[#016242] transition-colors flex flex-col gap-3 min-w-0 text-white');
     for (const block of item.blocks || []) {
-      renderBlockNode(block, card, appBasePath);
+      renderBlockNode(block, card, uploadBase);
     }
     if (card.childNodes.length) node.append(card);
   }
   return node;
 }
 
-export function renderTitleBlocks(target, blocks, appBasePath = '') {
+export function renderTitleBlocks(target, blocks, appBasePath = '', uploadBaseUrl = '') {
+  const uploadBase = new URL(uploadBaseUrl || (appBasePath + '/uploads/'), window.location.origin);
   target.replaceChildren();
   target.className = 'flex items-center flex-wrap gap-4 w-full text-white';
   for (const block of blocks || []) {
-    renderBlockNode(block, target, appBasePath);
+    renderBlockNode(block, target, uploadBase);
   }
 }
 
-export function renderLayout(container, payload, appBasePath = '') {
+export function renderLayout(container, payload, appBasePath = '', uploadBaseUrl = '') {
+  const uploadBase = new URL(uploadBaseUrl || (appBasePath + '/uploads/'), window.location.origin);
   const root = element('div', 'api-layout-root w-full flex flex-col gap-4');
   const externalHeader = document.querySelector('#iframe-title-section');
   if (payload.title_blocks && payload.title_blocks.length) {
     if (externalHeader && container.id === 'events') {
-      renderTitleBlocks(externalHeader, payload.title_blocks, appBasePath);
+      renderTitleBlocks(externalHeader, payload.title_blocks, appBasePath, uploadBaseUrl);
     } else {
       const titleSec = element('header', 'api-title-section nexa-card rounded-xl p-4 flex flex-wrap items-center gap-4 w-full mb-4 text-white');
       for (const block of payload.title_blocks) {
-        renderBlockNode(block, titleSec, appBasePath);
+        renderBlockNode(block, titleSec, uploadBase);
       }
       root.append(titleSec);
     }
   } else if (externalHeader && container.id === 'events') {
     externalHeader.replaceChildren();
   }
-  const cards = grid(payload.records || [], payload.columns, payload.direction || 'grid', appBasePath);
+  const cards = grid(payload.records || [], payload.columns, payload.direction || 'grid', uploadBase);
   root.append(cards);
   container.replaceChildren(root);
 }

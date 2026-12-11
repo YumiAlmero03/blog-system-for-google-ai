@@ -2,10 +2,13 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../../../includes/env.php';
 if (($_GET['credits'] ?? '') === '1') { require __DIR__ . '/image-credits.php'; exit; }
+$imageOrigin = site_origin();
+$assetVersion = max(filemtime(__DIR__ . '/app.js'), filemtime(__DIR__ . '/render.js'));
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
-header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *");
+$imageSources = $imageOrigin === '' ? '' : ' ' . $imageOrigin;
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:{$imageSources}; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *");
 ?>
 <!doctype html>
 <html lang="en"<?= ($_GET['theme'] ?? '') === 'jade' ? ' data-theme="jade"' : '' ?>>
@@ -17,7 +20,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
   <link rel="stylesheet" href="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/index-Iycxdcl7.css'), ENT_QUOTES, 'UTF-8') ?>">
   <link rel="stylesheet" href="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/tailwind.min.css'), ENT_QUOTES, 'UTF-8') ?>">
   <link rel="stylesheet" href="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/layout.css'), ENT_QUOTES, 'UTF-8') ?>">
-  <script type="module" src="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/app.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
+  <script type="module" src="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/app.js?v=' . $assetVersion), ENT_QUOTES, 'UTF-8') ?>"></script>
 </head>
 <body class="min-h-screen text-white antialiased p-3 sm:p-5">
   <main class="max-w-7xl mx-auto flex flex-col gap-4">
@@ -30,7 +33,8 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
     </header>
     <div id="events" class="w-full"
          data-layout-url="<?= htmlspecialchars(app_url('/odds-api/sports-layout.php'), ENT_QUOTES, 'UTF-8') ?>"
-         data-app-base-path="<?= htmlspecialchars(app_base_path(), ENT_QUOTES, 'UTF-8') ?>"></div>
+         data-app-base-path="<?= htmlspecialchars(app_base_path(), ENT_QUOTES, 'UTF-8') ?>"
+         data-upload-base-url="<?= htmlspecialchars($imageOrigin . app_url('/uploads/'), ENT_QUOTES, 'UTF-8') ?>"></div>
   </main>
 </body>
 </html>

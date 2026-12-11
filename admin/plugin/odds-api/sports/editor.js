@@ -1,4 +1,6 @@
-import {renderLayout, isDateField} from '../public/render.js';
+const rendererUrl = new URL('../public/render.js', import.meta.url);
+rendererUrl.search = new URL(import.meta.url).search;
+const {renderLayout, isDateField} = await import(rendererUrl);
 
 // Real sample output for The Odds API (2 NBA rows provided by user)
 const sampleOddsData = [
@@ -1753,7 +1755,7 @@ function updateLivePreview() {
   const dataSource = getActiveSampleData();
 
   const payload = projectLayoutLocally(dataSource, nodes, cols, limit);
-  renderLayout(previewContainer, payload, previewHost.dataset.appBasePath);
+  renderLayout(previewContainer, payload, previewHost.dataset.appBasePath, previewHost.dataset.uploadBaseUrl);
 }
 
 function getMatchCardPreset() {

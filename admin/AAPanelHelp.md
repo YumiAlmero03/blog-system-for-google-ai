@@ -18,7 +18,7 @@ In aaPanel, open the site's Nginx configuration. Add the generated rules inside 
 
 Check the configuration with `nginx -t`, reload it in aaPanel, and open `/bloggerist/admin/login.php` and `/bloggerist/admin/style.css`.
 
-The Odds iframe uses `/bloggerist/uploads/` for local images when `APP_BASE_PATH` is `/bloggerist`. Apply the generated Nginx rules to serve that path and support images saved in `admin/uploads/` or the public root's `uploads/` directory.
+The Odds iframe uses absolute URLs for local images. With `SITE_BASE_URL="https://example.com"` and `APP_BASE_PATH="/bloggerist"`, images load from `https://example.com/bloggerist/uploads/`. The generated Nginx rules serve that path and support images saved in `admin/uploads/` or the public root's `uploads/` directory.
 
 ## settimg up chat in aapane'
 ### step 1:

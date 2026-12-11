@@ -1,4 +1,6 @@
-import {renderLayout} from './render.js';
+const rendererUrl = new URL('./render.js', import.meta.url);
+rendererUrl.search = new URL(import.meta.url).search;
+const {renderLayout} = await import(rendererUrl);
 const events=document.querySelector('#events'),refresh=document.querySelector('#refresh');
 let controller,generation=0;
 async function load(){
@@ -16,7 +18,7 @@ async function load(){
     document.title=data.title;
     if(!data.enabled){events.innerHTML='<p class="status-message">This layout is turned off.</p>';}
     else if(!data.records.length){events.innerHTML='<p class="status-message">No data currently available.</p>';}
-    else{renderLayout(events,data,events.dataset.appBasePath);}
+    else{renderLayout(events,data,events.dataset.appBasePath,events.dataset.uploadBaseUrl);}
   }catch(error){if(current===generation){events.innerHTML='<p class="status-error" data-error="true">'+(active.signal.aborted?'Request timed out. Please refresh.':error.message)+'</p>';}}
   finally{clearTimeout(timeout);if(current===generation)refresh.disabled=false;}
 }

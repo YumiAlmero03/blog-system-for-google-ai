@@ -162,6 +162,21 @@ function site_base_url(): string
     return '';
 }
 
+function site_origin(): string
+{
+    $site = parse_url(site_base_url());
+    if (!isset($site['scheme'], $site['host']) || !in_array(strtolower($site['scheme']), ['http', 'https'], true)) {
+        return '';
+    }
+
+    $origin = $site['scheme'] . '://' . $site['host'];
+    if (isset($site['port'])) {
+        $origin .= ':' . $site['port'];
+    }
+
+    return filter_var($origin, FILTER_VALIDATE_URL) !== false ? $origin : '';
+}
+
 function site_legacy_domains(): array
 {
     return [

@@ -274,7 +274,9 @@ try {
           <p class="canvas-section-title">View section</p>
           <span class="canvas-section-badge">Live Preview Output</span>
         </div>
-        <div class="view-section-canvas" id="layout-preview" data-app-base-path="<?= h(app_base_path()) ?>"></div>
+        <div class="view-section-canvas" id="layout-preview"
+             data-app-base-path="<?= h(app_base_path()) ?>"
+             data-upload-base-url="<?= h(site_origin() . app_url('/uploads/')) ?>"></div>
       </section>
     </div>
   </div>
@@ -284,6 +286,11 @@ try {
 <div id="layout-tree" style="display:none;"></div>
 <div id="inspector" style="display:none;"></div>
 </form>
-<?php if($config['id']):?><h2>Embed</h2><p><a href="/odds-api/?iframe=<?=(int)$config['id']?>" target="_blank" rel="noopener">Open saved iframe</a>. Use your full site address in the embed URL on another website.</p><textarea readonly aria-label="Embed code"><?=h('<iframe src="/odds-api/?iframe='.(int)$config['id'].'" title="'.h($config['title']).'" width="100%" height="650" style="border:0" loading="lazy"></iframe>')?></textarea><?php endif ?>
+<?php if ($config['id']): $embedPath = app_url('/odds-api/?iframe=' . (int) $config['id']); ?>
+<h2>Embed</h2>
+<p><a href="<?= h($embedPath) ?>" target="_blank" rel="noopener">Open saved iframe</a></p>
+<textarea readonly aria-label="Embed code"><?= h(sports_api_embed_code(site_origin() . $embedPath, $config['title'])) ?></textarea>
+<?php endif ?>
+<?php $assetVersion = max(filemtime(__DIR__ . '/editor.js'), filemtime(__DIR__ . '/../public/render.js')); ?>
 <script src="<?= h(app_url('/admin/plugin/odds-api/sports/import-designs.js')) ?>" defer></script>
-<script type="module" src="<?= h(app_url('/admin/plugin/odds-api/sports/editor.js')) ?>"></script></main></body></html>
+<script type="module" src="<?= h(app_url('/admin/plugin/odds-api/sports/editor.js?v=' . $assetVersion)) ?>"></script></main></body></html>

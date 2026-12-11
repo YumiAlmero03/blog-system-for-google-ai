@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../includes/sports-registry.php';
+$imageOrigin = site_origin();
+$uploadPath = app_url('/uploads/');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'none'");
-require_once __DIR__ . '/../includes/sports-registry.php';
+$imageSources = $imageOrigin === '' ? '' : ' ' . $imageOrigin;
+header("Content-Security-Policy: default-src 'self'; img-src 'self'{$imageSources}; object-src 'none'; base-uri 'none'");
 $page = max(1, min(100000, (int)($_GET['credits_page'] ?? 1)));
 $pdo = sports_registry_pdo();
 $count = (int)$pdo->query("SELECT COUNT(*) FROM sports_image_assets WHERE status='saved'")->fetchColumn();
@@ -18,8 +21,11 @@ function sports_credit_escape(string $value): string { return htmlspecialchars($
 <?php foreach ($stmt->fetchAll() as $row):
     $meta = json_decode($row['metadata'], true) ?: [];
     $imagePath = $row['image_path'];
-    if (str_starts_with($imagePath, '/uploads/') && !str_starts_with($imagePath, app_url('/uploads/'))) {
+    if (str_starts_with($imagePath, '/uploads/') && !str_starts_with($imagePath, $uploadPath)) {
         $imagePath = app_url($imagePath);
+    }
+    if (str_starts_with($imagePath, $uploadPath)) {
+        $imagePath = $imageOrigin . $imagePath;
     }
 ?>
 <section><h2><?= sports_credit_escape($row['name']) ?></h2>

@@ -1,6 +1,6 @@
 /**
- * Checks sports iframe images at root and under APP_BASE_PATH, including image fallbacks,
- * saved columns, responsive layouts, and Jade colors.
+ * Checks absolute sports iframe image sources at root and under APP_BASE_PATH, including
+ * fallbacks, saved columns, responsive layouts, and Jade colors.
  *
  * Seeds temporary sports fixtures and starts a local PHP server plus headless Chrome. Requires
  * PHP, Chrome/Chromium (CHROME_BINARY), and localhost listeners.
@@ -14,6 +14,8 @@ const {spawn,spawnSync}=require('child_process');
 const root=path.resolve(__dirname,'../..');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sports-iframe-'));
 const port=21000+Math.floor(Math.random()*20000);
+const origin='http://127.0.0.1:'+port;
+const mountedOrigin='http://localhost:'+port;
 const php=process.env.PHP_BINARY||'php';
 const chrome=process.env.CHROME_BINARY||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'chromium');
 const phpString=s=>"'"+s.replaceAll('\\','\\\\').replaceAll("'","\\'")+"'";
@@ -46,19 +48,20 @@ if(seeded.status!==0)throw new Error(seeded.stderr||seeded.stdout);
 fs.writeFileSync(path.join(temp,'fixture.png'),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64'));
 fs.writeFileSync(path.join(temp,'assert.js'),`
 let tries=0;
+const {appBasePath,uploadBaseUrl}=document.querySelector('#events').dataset;
 const timer=setInterval(async ()=>{
  const imgs=[...document.querySelectorAll('img.api-img')];
  if(imgs.length===4 && imgs.every(img=>img.complete)) {
   clearInterval(timer);
-  const ok=imgs.every(img=>img.naturalWidth>0 && img.clientWidth>0 && img.clientHeight>0 && new URL(img.src).origin===location.origin);
+  const imageOrigin=new URL(uploadBaseUrl).origin;
+  const ok=imgs.every(img=>img.naturalWidth>0 && img.clientWidth>0 && img.clientHeight>0 && new URL(img.src).origin===imageOrigin);
   if (!ok) { document.querySelector('#test-result').textContent='FAIL: image did not load'; return; }
-  const images=imgs.map(img=>[new URL(img.src).pathname,img.clientWidth,img.clientHeight]);
+  const images=imgs.map(img=>[img.getAttribute('src'),img.clientWidth,img.clientHeight]);
   const colors={
    body:getComputedStyle(document.body).backgroundColor,
    label:getComputedStyle(document.querySelector('#events .api-label')).color,
    button:getComputedStyle(document.querySelector('#events .primary-emerald-button')).backgroundColor,
   };
-  const appBasePath=document.querySelector('#events').dataset.appBasePath;
   const {renderLayout}=await import(appBasePath+'/admin/plugin/odds-api/public/render.js');
   const fixture=document.createElement('div');
   fixture.style.width='1000px';document.body.append(fixture);
@@ -84,21 +87,25 @@ const timer=setInterval(async ()=>{
     {type:'image',image_source:'home_team',url:'',fallback_url:'',team_name:'Boston Celtics',image_width:'100%',width:'equal',section:'loop'},
     {type:'image',image_source:'away_team',url:'',fallback_url:'',team_name:'',image_width:'36px',section:'loop'},
     {type:'image',image_source:'team',url:'/uploads/sports/does-not-exist.png',fallback_url:'',team_name:'Arsenal',image_width:'36px',section:'loop'},
-  ]}]},appBasePath);
+  ]}]},appBasePath,uploadBaseUrl);
   const uploadHost=document.createElement('div');
   const uploadPath='/uploads/sports/fixture.png';
-  const externalOrigin=new URL(location.href);
-  externalOrigin.hostname='localhost';
+  const canonicalOrigin='http://localhost:'+(Number(location.port)+1);
+  const canonicalUploadBase=canonicalOrigin+appBasePath+'/uploads/';
+  const canonicalLogo=canonicalOrigin+appBasePath+uploadPath;
+  const externalLogo='http://127.0.0.2:'+location.port+uploadPath;
   renderLayout(uploadHost,{columns:1,records:[{blocks:[
     {type:'image',url:location.origin+uploadPath+'?v=1#logo'},
     {type:'image',url:appBasePath+uploadPath},
-    {type:'image',url:externalOrigin.origin+uploadPath},
-  ]}]},appBasePath);
+    {type:'image',url:canonicalLogo},
+    {type:'image',url:externalLogo},
+  ]}]},appBasePath,canonicalUploadBase);
   const uploadSources=[...uploadHost.querySelectorAll('img')].map(img=>img.getAttribute('src'));
   const uploadUrlsOk=JSON.stringify(uploadSources)===JSON.stringify([
-    appBasePath?appBasePath+uploadPath+'?v=1#logo':location.origin+uploadPath+'?v=1#logo',
-    appBasePath+uploadPath,
-    externalOrigin.origin+uploadPath,
+    canonicalLogo+'?v=1#logo',
+    canonicalLogo,
+    canonicalLogo,
+    externalLogo,
   ]);
   await new Promise(r=>setTimeout(r,200));
   const phs=[...phHost.querySelectorAll('.api-img-placeholder')];
@@ -120,6 +127,7 @@ if($path==='/uploads/sports/fixture.png'||$path==='/uploads/blogs/site-default-a
 if($path==='/assert.js'){header('Content-Type:text/javascript');readfile(__DIR__.'/assert.js');exit;}
 if($path==='/odds-api/'){
  putenv('APP_BASE_PATH='.($base?:'/'));
+ putenv('SITE_BASE_URL='.($base!==''?${phpString(mountedOrigin)}:${phpString(origin)}).'/frontend/');
  ob_start();require ${phpString(root+'/admin/plugin/odds-api/public/index.php')};$html=ob_get_clean();
  echo str_replace('</body>','<div id="test-result">RUNNING</div><script src="/assert.js"></script></body>',$html);exit;
 }
@@ -133,7 +141,7 @@ return false;
 `);
 const server=spawn(php,['-S','127.0.0.1:'+port,'-t',root,path.join(temp,'router.php')],{stdio:'ignore'});
 function checkBrowser(theme,base=''){
- const url='http://127.0.0.1:'+port+base+'/odds-api/?iframe=1'+(theme?'&theme='+theme:'');
+ const url=origin+base+'/odds-api/?iframe=1'+(theme?'&theme='+theme:'');
  const profile=path.join(temp,'chrome-'+(base?'mounted-':'root-')+(theme||'default'));
  const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--no-default-browser-check','--user-data-dir='+profile,'--dump-dom','--virtual-time-budget=7000',url],{encoding:'utf8',timeout:30000,maxBuffer:2e6});
  const match=result.stdout?.match(/<div id="test-result">([\s\S]*?)<\/div>/);
@@ -145,19 +153,20 @@ setTimeout(()=>{
   const standard=checkBrowser('');
   const jade=checkBrowser('jade');
   const mounted=checkBrowser('','/bloggerist');
-  assert.deepEqual(standard.images.map(([src])=>src),[
+  const expectedPaths=[
    '/uploads/sports/fixture.png',
    '/uploads/sports/fixture.png',
    '/uploads/blogs/site-default-abcdef.png',
    '/uploads/blogs/site-default-abcdef.png',
-  ],'The saved logos and fallback images load at their expected paths');
-  assert.deepEqual(mounted.images,standard.images.map(([src,...size])=>['/bloggerist'+src,...size]),'Mounted iframe loads saved and fallback images beneath APP_BASE_PATH');
+  ];
+  assert.deepEqual(standard.images.map(([src])=>src),expectedPaths.map(src=>origin+src),'The saved logos and fallback images load at their absolute site URLs');
+  assert.deepEqual(mounted.images,standard.images.map(([, ...size],index)=>[mountedOrigin+'/bloggerist'+expectedPaths[index],...size]),'Mounted iframe loads saved and fallback images from the canonical origin beneath APP_BASE_PATH');
   assert.deepEqual(jade.images,standard.images,'Theme preserves saved image sources and dimensions');
   assert.deepEqual(jade.geometry,standard.geometry,'Theme preserves card, grid, and loop geometry');
   assert.equal(standard.colors.body,'rgb(7, 18, 14)','Default embed keeps its body color');
   assert.equal(standard.colors.button,'rgb(1, 98, 66)','Default embed keeps its button color');
   assert.notEqual(standard.colors.label,jade.colors.label,'Jade label colors are opt-in');
   assert.deepEqual(jade.colors,{body:'rgb(255, 255, 255)',label:'rgb(74, 98, 48)',button:'rgb(92, 118, 62)'});
-  console.log('PASS: root and mounted image fallbacks, saved columns, responsive layouts, and opt-in Jade colors');
+  console.log('PASS: root and mounted absolute images, image fallbacks, saved columns, responsive layouts, and opt-in Jade colors');
  }finally{server.kill();setTimeout(()=>fs.rmSync(temp,{recursive:true,force:true}),500);}
 },700);

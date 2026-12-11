@@ -67,9 +67,18 @@ try{
     sports_api_delete($dupBookId);
     sports_api_delete($plainLayoutId);
     sports_api_pdo()->prepare('UPDATE iframes SET updated_at=? WHERE id=?')->execute(['2026-10-08 07:52:12',$bookLayoutId]);
+    $savedAppBase = env_value('APP_BASE_PATH');
+    $savedSiteBase = env_value('SITE_BASE_URL');
+    putenv('APP_BASE_PATH=/bloggerist');
+    putenv('SITE_BASE_URL=https://sports.example.test/frontend');
     $layoutsList=sports_api_layouts_get_all('soccer_epl');
     $foundBookLayout=array_values(array_filter($layoutsList,fn($l)=>$l['id']===$bookLayoutId))[0]??null;
     check($foundBookLayout!==null&&$foundBookLayout['bookmakers']==='onexbet,draftkings','sports_api_layouts_get_all includes bookmakers');
+    $embedPath='/bloggerist/odds-api/?iframe='.$bookLayoutId;
+    check($foundBookLayout['embed_url']===$embedPath,'Public layout links point to the mounted iframe');
+    check(str_contains($foundBookLayout['embed_code'],'src="https://sports.example.test'.$embedPath.'"'),'Copied iframe code uses the canonical origin and mounted path');
+    putenv($savedAppBase === null ? 'APP_BASE_PATH' : 'APP_BASE_PATH=' . $savedAppBase);
+    putenv($savedSiteBase === null ? 'SITE_BASE_URL' : 'SITE_BASE_URL=' . $savedSiteBase);
     check($foundBookLayout['updated_at']===strtotime('2026-10-08 07:52:12 UTC'),'Legacy datetime update timestamps retain full date/time');
     check(sports_api_layout_timestamp('1791445932')===1791445932 && sports_api_layout_timestamp(null)===0,'Numeric and missing timestamps remain compatible');
     $tree=sports_api_tree();

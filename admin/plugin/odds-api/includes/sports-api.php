@@ -1241,6 +1241,12 @@ function sports_api_layout_timestamp(mixed $value): int
     catch (Exception) { return 0; }
 }
 
+function sports_api_embed_code(string $url, string $title): string
+{
+    return '<iframe src="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" title="'
+        . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '" width="100%" height="650" style="border:0" loading="lazy"></iframe>';
+}
+
 /**
  * Retrieve all saved iframe layouts, optionally filtered by sport key or enabled status.
  */
@@ -1266,9 +1272,11 @@ function sports_api_layouts_get_all(?string $sport = null, bool $onlyEnabled = f
     $rows = $stmt->fetchAll();
 
     $layouts = [];
+    $origin = site_origin();
     foreach ($rows as $row) {
         $id = (int)$row['id'];
         $title = (string)$row['title'];
+        $embedPath = app_url('/odds-api/?iframe=' . $id);
         $layouts[] = [
             'id' => $id,
             'title' => $title,
@@ -1279,8 +1287,8 @@ function sports_api_layouts_get_all(?string $sport = null, bool $onlyEnabled = f
             'item_limit' => (int)($row['item_limit'] ?? 0),
             'markets' => (string)($row['markets'] ?? ''),
             'bookmakers' => (string)($row['bookmakers'] ?? ''),
-            'embed_url' => '/odds-api/?iframe=' . $id,
-            'embed_code' => '<iframe src="/odds-api/?iframe=' . $id . '" title="' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '" width="100%" height="650" style="border:0" loading="lazy"></iframe>',
+            'embed_url' => $embedPath,
+            'embed_code' => sports_api_embed_code($origin . $embedPath, $title),
             'api_url' => '/odds-api/sports-layout.php?id=' . $id,
             'created_at' => sports_api_layout_timestamp($row['created_at'] ?? 0),
             'updated_at' => sports_api_layout_timestamp($row['updated_at'] ?? 0),

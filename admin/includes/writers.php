@@ -117,19 +117,7 @@ function writer_image_url(string $path): string
     }
 
     $appPath = app_base_path();
-    $baseUrl = site_base_url();
-    if ($appPath !== '') {
-        // The application mount is relative to the site's origin.
-        $site = parse_url($baseUrl);
-        if (isset($site['scheme'], $site['host'])) {
-            $baseUrl = $site['scheme'] . '://' . $site['host'];
-            if (isset($site['port'])) {
-                $baseUrl .= ':' . $site['port'];
-            }
-        }
-    }
-
-    return public_url($appPath . $path, $baseUrl);
+    return public_url($appPath . $path, $appPath === '' ? site_base_url() : site_origin());
 }
 
 function writer_validate_image(mixed $path): string
