@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../../../includes/env.php';
 if (($_GET['credits'] ?? '') === '1') { require __DIR__ . '/image-credits.php'; exit; }
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -13,10 +14,10 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Sports Odds</title>
-  <link rel="stylesheet" href="/admin/plugin/odds-api/public/index-Iycxdcl7.css">
-  <link rel="stylesheet" href="/admin/plugin/odds-api/public/tailwind.min.css">
-  <link rel="stylesheet" href="/admin/plugin/odds-api/public/layout.css">
-  <script type="module" src="/admin/plugin/odds-api/public/app.js"></script>
+  <link rel="stylesheet" href="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/index-Iycxdcl7.css'), ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/tailwind.min.css'), ENT_QUOTES, 'UTF-8') ?>">
+  <link rel="stylesheet" href="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/layout.css'), ENT_QUOTES, 'UTF-8') ?>">
+  <script type="module" src="<?= htmlspecialchars(app_url('/admin/plugin/odds-api/public/app.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
 </head>
 <body class="min-h-screen text-white antialiased p-3 sm:p-5">
   <main class="max-w-7xl mx-auto flex flex-col gap-4">
@@ -27,7 +28,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
       </div>
       <button id="refresh" type="button" class="secondary-glass-button px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50">Refresh</button>
     </header>
-    <div id="events" class="w-full"></div>
+    <div id="events" class="w-full" data-layout-url="<?= htmlspecialchars(app_url('/odds-api/sports-layout.php'), ENT_QUOTES, 'UTF-8') ?>"></div>
   </main>
 </body>
 </html>

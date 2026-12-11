@@ -34,6 +34,17 @@ Use `--dry-run` when available before running data imports or enrichment on prod
 
 ## Script Reference
 
+### `generate-seo-files.php`
+
+Generate public sitemaps, `robots.txt`, and `llms.txt` in the public webroot. A missing `.htaccess` is created from Bloggerist's bundled Apache rules. Existing `.htaccess` files take precedence.
+
+```sh
+php bloggerist/admin/scripts/generate-seo-files.php
+php bloggerist/admin/scripts/generate-seo-files.php --output=/path/to/www --skip-llms
+```
+
+For Nginx, `--nginx-config` prints rules using `APP_BASE_PATH` from `admin/.env`. Add them inside the site's Nginx `server` block with the existing PHP and frontend configuration. See the [aaPanel setup](../AAPanelHelp.md#bloggerist-under-a-subfolder-on-nginx).
+
 ### `generate-llms.php`
 
 Create or replace the public site-root `llms.txt` using OpenRouter (`OPENROUTER_API_KEY`, default model `nvidia/nemotron-3.5-super-vl:free`). The script reads `sitemap.xml`; if no local file exists it uses local `sitemap-index.xml`, otherwise the configured site's `/sitemap.xml`. `--sitemap` explicitly selects a local XML file or an HTTP(S) sitemap URL. Sitemap indexes are followed recursively, duplicate URLs are removed, and only URLs on the configured site's origin are accepted. All sitemap URLs must be real absolute URLs: replace `https://bygame.ph` and example/test hosts before a production run.

@@ -129,7 +129,7 @@ require __DIR__ . '/../../../partials/support-head.php';
 </style>
 
 <div>
-  <p><a href="/admin/plugin/odds-api/registry/">← Back to Sports Categories</a> · <a href="/admin/plugin/odds-api/registry/edit.php?id=<?= $sportId ?>">Edit Sports Category</a></p>
+  <p><a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">← Back to Sports Categories</a> · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/edit.php')) ?>?id=<?= $sportId ?>">Edit Sports Category</a></p>
 
   <?php if ($notice): ?><p role="status" style="padding:10px 14px;background:#e9f8ef;border:1px solid #9bd5af;color:#0d6630;border-radius:6px;"><?= h($notice) ?></p><?php endif; ?>
   <?php if ($error): ?><p role="alert" style="padding:10px 14px;background:#fff1f1;border:1px solid #e5aaaa;color:var(--danger);border-radius:6px;"><?= h($error) ?></p><?php endif; ?>
@@ -186,20 +186,20 @@ require __DIR__ . '/../../../partials/support-head.php';
         <?php endif; ?>
         <?php foreach ($tournaments as $t): ?>
           <tr>
-            <td><a href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= (int)$t['id'] ?>#logo" title="Edit tournament logo">
+            <td><a href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= (int)$t['id'] ?>#logo" title="Edit tournament logo">
               <?php $logo = $tournamentLogos[(int)$t['id']] ?? ''; if ($logo !== ''): ?>
               <img src="<?= h($logo) ?>" alt="<?= h($t['title']) ?> logo" width="38" height="38" style="object-fit:contain;" loading="lazy">
               <?php else: ?>Edit Logo<?php endif; ?>
             </a></td>
-            <td><code><strong><a href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= (int) $t['id'] ?>"><?= h($t['odds_sport_key']) ?></a></strong></code></td>
+            <td><code><strong><a href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= (int) $t['id'] ?>"><?= h($t['odds_sport_key']) ?></a></strong></code></td>
             <td>
-              <strong><a href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= (int) $t['id'] ?>"><?= h($t['title']) ?></a></strong>
+              <strong><a href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= (int) $t['id'] ?>"><?= h($t['title']) ?></a></strong>
               <?php if (!empty($t['enrich_api_url'])): ?>
                 <div style="font-size:0.75rem;color:var(--text-muted);font-family:monospace;" title="<?= h($t['enrich_api_url']) ?>">Enrich: <?= h($t['enrich_api_url']) ?></div>
               <?php endif; ?>
             </td>
             <td><small><?= h($t['description'] ?: '—') ?></small></td>
-            <td><a href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= (int) $t['id'] ?>#participants"><strong><?= (int) $t['participants_count'] ?> participant(s)</strong></a></td>
+            <td><a href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= (int) $t['id'] ?>#participants"><strong><?= (int) $t['participants_count'] ?> participant(s)</strong></a></td>
             <td><span class="badge <?= $t['active'] ? 'badge-on' : 'badge-off' ?>"><?= $t['active'] ? 'Active' : 'Inactive' ?></span></td>
             <td>
               <form method="post" style="margin:0;display:inline;">
@@ -212,8 +212,8 @@ require __DIR__ . '/../../../partials/support-head.php';
               </form>
             </td>
             <td>
-              <a class="btn btn-primary btn-sm" href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= (int) $t['id'] ?>">Manage</a>
-              <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= (int)$t['id'] ?>#logo">Edit Logo</a> ·
+              <a class="btn btn-primary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= (int) $t['id'] ?>">Manage</a>
+              <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= (int)$t['id'] ?>#logo">Edit Logo</a> ·
               <form method="post" style="display:inline;margin:0;">
                 <?= csrf_input() ?>
                 <input type="hidden" name="action" value="sync_odds_participants">

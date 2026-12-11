@@ -16,18 +16,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
             $result = indexing_google_publish_manual($pdo, $ids);
             csrf_rotate();
             $_SESSION['index_checker_notice'] = $result['message'];
-            header('Location: /admin/index-checker/', true, 303); exit;
+            header('Location: ' . app_url('/admin/index-checker/'), true, 303); exit;
         } elseif ($action === 'run_auto_submit') {
             $result = indexing_google_run_auto_batch($pdo);
             csrf_rotate();
             $_SESSION['index_checker_notice'] = $result['message'];
-            header('Location: /admin/index-checker/', true, 303); exit;
+            header('Location: ' . app_url('/admin/index-checker/'), true, 303); exit;
         } else {
             $ids = isset($_POST['recheck']) ? [$_POST['recheck']] : ($_POST['ids'] ?? []);
             if (!is_array($ids)) throw new InvalidArgumentException('Invalid URL selection.');
             $count = index_checker_queue($pdo, $ids); csrf_rotate();
             $_SESSION['index_checker_notice'] = $count.' URL(s) queued for recheck. The scheduled worker will inspect them within quota.';
-            header('Location: /admin/index-checker/', true, 303); exit;
+            header('Location: ' . app_url('/admin/index-checker/'), true, 303); exit;
         }
     } catch (InvalidArgumentException $error) { http_response_code(422); $message = $error->getMessage(); }
     catch (Throwable $error) { http_response_code(500); $message = $error->getMessage(); }
@@ -69,7 +69,7 @@ $title='Index Checker'; require __DIR__ . '/../partials/support-head.php';
 <?php if ($message!==''): ?><p role="status"><?= h($message) ?></p><?php endif; ?>
 <p>Total Sitemap URLs: <strong><?= array_sum($summary) ?></strong> · Indexed: <?= (int)($summary['Indexed'] ?? 0) ?> · Not Indexed: <?= (int)($summary['Not Indexed'] ?? 0) ?> · Pending: <?= (int)($summary['Pending'] ?? 0) ?> · Errors: <?= (int)($summary['Error'] ?? 0) ?> · Unknown: <?= (int)($summary['Unknown'] ?? 0) ?></p>
 <p>Last Daily Run: <?= $last ? h(checker_date($last['started_at']).' · '.$last['state'].' · '.$last['processed'].' inspected') : 'Not run yet' ?>. Times are UTC.</p>
-<p>Results describe Google's stored index information. Rechecks are queued for the scheduled worker. <a href="/admin/settings/seo/">SEO Settings</a> · <a href="/admin/settings.php">Settings</a></p>
+<p>Results describe Google's stored index information. Rechecks are queued for the scheduled worker. <a href="<?= h(app_url('/admin/settings/seo/')) ?>">SEO Settings</a> · <a href="<?= h(app_url('/admin/settings.php')) ?>">Settings</a></p>
 <section style="margin:12px 0;padding:12px 14px;background:var(--surface-soft,#f8f9fa);border:1px solid var(--border,#ddd);border-radius:8px;font-size:0.9rem;">
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
     <div>

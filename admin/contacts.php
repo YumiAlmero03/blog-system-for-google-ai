@@ -25,7 +25,7 @@ require __DIR__ . '/partials/support-head.php';
 ?>
 <?php if ($error): ?><p role="alert" class="support-error"><?= h($error) ?></p><?php endif; ?>
 <?php if ($contact): ?>
-<p><a href="/admin/contacts.php">Back to Contacts</a></p>
+<p><a href="<?= h(app_url('/admin/contacts.php')) ?>">Back to Contacts</a></p>
 <h2><?= h($contact['topic'] ?? 'Customer Ticket') ?></h2>
 <p><?= h($contact['fullName'] ?? 'Guest') ?> · <?= h($contact['contact'] ?? '') ?></p>
 <p>Email: <?= h($contact['email'] ?? 'Not recorded') ?></p>

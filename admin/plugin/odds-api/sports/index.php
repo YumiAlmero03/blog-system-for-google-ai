@@ -10,7 +10,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
     try {
         if (($_POST['action']??'')==='reset-active-layouts') {
             $created=sports_api_reset_saved_layouts();
-            csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id=1&reset='.$created,true,303);exit;
+            csrf_rotate();header('Location: ' . app_url('/admin/plugin/odds-api/sports/?id=1&reset=') . $created,true,303);exit;
         }
         if (($_POST['action']??'')==='import-designs') {
             $file=$_FILES['layout_file']??null;
@@ -22,7 +22,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             $targetGroup=$_POST['target_group']??'';
             if($sourceIndex===false||$sourceIndex<0||!is_string($targetGroup))throw new InvalidArgumentException('Choose a saved layout and destination category.');
             $result=sports_api_import_category_layout($json,$sourceIndex,$targetGroup);
-            csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id='.$result['editor_id'].'&imported=1&feeds='.$result['feed_count'],true,303);exit;
+            csrf_rotate();header('Location: ' . app_url('/admin/plugin/odds-api/sports/?id=') . $result['editor_id'] . '&imported=1&feeds=' . $result['feed_count'],true,303);exit;
         }
         if ($preview) {
             $config=sports_api_configure($_POST);
@@ -33,7 +33,7 @@ if (($_SERVER['REQUEST_METHOD']??'')==='POST') {
             echo json_encode(['ok'=>true,'fields'=>sports_api_discover($root),'raw_data'=>array_slice(is_array($root)?$root:[$root],0,10),'preview'=>sports_api_project($root,$config['layout_config'],$config['columns_per_row'])],JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE);exit;
         }
         if(($_POST['action']??'')!=='save')throw new InvalidArgumentException('Invalid action.');
-        $id=sports_api_save($_POST);csrf_rotate();header('Location: /admin/plugin/odds-api/sports/?id='.$id.'&saved=1',true,303);exit;
+        $id=sports_api_save($_POST);csrf_rotate();header('Location: ' . app_url('/admin/plugin/odds-api/sports/?id=') . $id . '&saved=1',true,303);exit;
     } catch(InvalidArgumentException $e){http_response_code(422);$error=$e->getMessage();}
     catch(OutOfBoundsException $e){http_response_code(404);$error='Configuration not found.';}
     catch(Throwable $e){http_response_code(503);$error='API or storage temporarily unavailable. Check the URL, root path and provider settings.';}
@@ -66,8 +66,8 @@ try {
 } catch(Throwable $e){http_response_code(404);exit('Configuration unavailable.');}
 $title='Sports Category Layouts';require __DIR__ . '/../../../partials/support-head.php';
 ?>
-<link rel="stylesheet" href="/admin/plugin/odds-api/sports/editor.css">
-<p><a href="/admin/plugin/odds-api/">Odds API</a> / Sports Category Layouts · <a href="/admin/plugin/odds-api/registry/">Sports Registry</a> · <a href="/admin/plugin/odds-api/settings.php">Provider credentials</a></p>
+<link rel="stylesheet" href="<?= h(app_url('/admin/plugin/odds-api/sports/editor.css')) ?>">
+<p><a href="<?= h(app_url('/admin/plugin/odds-api/')) ?>">Odds API</a> / Sports Category Layouts · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">Sports Registry</a> · <a href="<?= h(app_url('/admin/plugin/odds-api/settings.php')) ?>">Provider credentials</a></p>
 <?php if($error):?><p role="alert"><?=h($error)?></p><?php endif ?>
 <?php if(isset($_GET['saved'])):?><p role="status">Layout saved.</p><?php endif ?>
 <?php if(isset($_GET['reset'])):?><p role="status">Old saved layouts were deleted. <?= (int)$_GET['reset'] ?> blank feed layouts were created for active sports. They remain unpublished until you save a visual design.</p><?php endif ?>
@@ -285,5 +285,5 @@ try {
 <div id="inspector" style="display:none;"></div>
 </form>
 <?php if($config['id']):?><h2>Embed</h2><p><a href="/odds-api/?iframe=<?=(int)$config['id']?>" target="_blank" rel="noopener">Open saved iframe</a>. Use your full site address in the embed URL on another website.</p><textarea readonly aria-label="Embed code"><?=h('<iframe src="/odds-api/?iframe='.(int)$config['id'].'" title="'.h($config['title']).'" width="100%" height="650" style="border:0" loading="lazy"></iframe>')?></textarea><?php endif ?>
-<script src="/admin/plugin/odds-api/sports/import-designs.js" defer></script>
-<script type="module" src="/admin/plugin/odds-api/sports/editor.js"></script></main></body></html>
+<script src="<?= h(app_url('/admin/plugin/odds-api/sports/import-designs.js')) ?>" defer></script>
+<script type="module" src="<?= h(app_url('/admin/plugin/odds-api/sports/editor.js')) ?>"></script></main></body></html>

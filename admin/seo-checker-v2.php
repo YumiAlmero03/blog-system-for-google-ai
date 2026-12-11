@@ -412,8 +412,8 @@ if ($action !== '') {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Website SEO Checker V2 | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     body { background: #f6f7f9; }
     .seo-shell { max-width: 1280px; margin: 24px auto; padding: 20px; }
@@ -462,7 +462,7 @@ if ($action !== '') {
         <h1>Website SEO Checker V2</h1>
         <p>Batch scans page HTML for internal links, status messages, metadata, and JSON-LD schema without loading every result into the DOM.</p>
       </div>
-      <a class="btn btn-secondary btn-sm" href="/admin/blogs.php">Back to Admin</a>
+      <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/blogs.php')) ?>">Back to Admin</a>
     </div>
 
     <section class="seo-controls" aria-label="SEO scan controls">
@@ -659,7 +659,7 @@ if ($action !== '') {
 
   async function scanBatch() {
     if (!state.running) return;
-    const response = await fetch(`/admin/seo-checker-v2.php?action=scan&${params(state.offset)}`, {
+    const response = await fetch(<?= json_encode(app_url('/admin/seo-checker-v2.php'), JSON_UNESCAPED_SLASHES) ?> + `?action=scan&${params(state.offset)}`, {
       headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
       cache: 'no-store'
     });
@@ -689,7 +689,7 @@ if ($action !== '') {
     updateMetrics();
     renderRows();
     try {
-      const manifestResponse = await fetch(`/admin/seo-checker-v2.php?action=manifest&${params(0)}`, {
+      const manifestResponse = await fetch(<?= json_encode(app_url('/admin/seo-checker-v2.php'), JSON_UNESCAPED_SLASHES) ?> + `?action=manifest&${params(0)}`, {
         headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' },
         cache: 'no-store'
       });

@@ -30,7 +30,7 @@ $records = $stmt->fetchAll();
 $title = 'Sports Images';
 require __DIR__ . '/../../../partials/support-head.php';
 ?>
-<p><a href="/admin/plugin/odds-api/registry/">Sports Registry</a> · <a href="/admin/plugin/odds-api/registry/teams.php">Participants</a></p>
+<p><a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">Sports Registry</a> · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/teams.php')) ?>">Participants</a></p>
 <h1>Sports Images<?= $tournament ? ': '.h($tournament['title']) : '' ?></h1>
 <p>Find missing team and tournament logos using SportsDataverse first, then Wikidata / Wikimedia Commons. No API key required. Existing images and manual uploads are preserved.</p>
 <p>Each batch checks up to five missing images. Uncertain matches are left for review. Unmatched items are retried after seven days; errors after one hour.</p>

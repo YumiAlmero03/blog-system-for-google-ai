@@ -14,6 +14,7 @@ const requests = [], timers = new Map();
 let timerId = 0;
 const context = {
   URL, AbortController, window: { location: { origin: 'https://example.test' } },
+  adminBaseUrl: '/bloggerist/admin/',
   setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; },
   clearTimeout: (id) => timers.delete(id),
   parseJsonResponse: async (response) => response.payload,
@@ -36,6 +37,7 @@ const resolve = (request, slots) => request.resolve({ ok: true, payload: { ok: t
   const first = block();
   let search = context.searchSlotDemoGames(first, 'Sweet Bonanza');
   let request = requests.shift();
+  assert.equal(new URL(request.url).pathname, '/bloggerist/admin/game-search.php');
   assert.equal(new URL(request.url).searchParams.get('search'), 'Sweet Bonanza');
   resolve(request, [game('Sweet "Bonanza"'), game('Sweet Bonanza 1000', 102)]);
   await search;

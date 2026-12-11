@@ -19,12 +19,12 @@ $writerOptions = writer_options();
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Publish Blog Post | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="stylesheet" href="/admin/content-editor.css">
-  <script src="/admin/content-editor.js"></script>
-  <link rel="stylesheet" href="/admin/tag-multiselect.css">
-  <script src="/admin/tag-multiselect.js"></script>
-  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="stylesheet" href="<?= h(app_url('/admin/content-editor.css')) ?>">
+  <script src="<?= h(app_url('/admin/content-editor.js')) ?>"></script>
+  <link rel="stylesheet" href="<?= h(app_url('/admin/tag-multiselect.css')) ?>">
+  <script src="<?= h(app_url('/admin/tag-multiselect.js')) ?>"></script>
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     .admin-container {
       max-width: 960px;
@@ -1683,7 +1683,7 @@ $writerOptions = writer_options();
 
       <header class="wp-editor-topbar">
         <div class="wp-toolbar-left">
-          <a href="/admin/blogs.php" class="wp-icon-button" aria-label="Back to blogs">&#8592;</a>
+          <a href="<?= h(app_url('/admin/blogs.php')) ?>" class="wp-icon-button" aria-label="Back to blogs">&#8592;</a>
           <button type="button" class="wp-icon-button" id="editor-undo-btn" aria-label="Undo" title="Undo" disabled>&#8592;</button>
           <button type="button" class="wp-icon-button" id="editor-redo-btn" aria-label="Redo" title="Redo" disabled>&#8594;</button>
         </div>
@@ -1969,10 +1969,12 @@ $writerOptions = writer_options();
     </form>
   </div>
 
-  <script src="/admin/yoast-analysis.js"></script>
+  <script src="<?= h(app_url('/admin/yoast-analysis.js')) ?>"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       let csrfToken = document.getElementById('csrf-token').value;
+      const adminBaseUrl = <?= json_encode(app_url('/admin/'), JSON_UNESCAPED_SLASHES) ?>;
+      const slotLaunchEmbedUrl = <?= json_encode(app_url('/api/slotlaunch-embed.php'), JSON_UNESCAPED_SLASHES) ?>;
       const initialEditId = <?= json_encode($initialEditId, JSON_UNESCAPED_SLASHES) ?>;
       const websiteTitle = <?= json_encode($websiteTitle, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
       const siteBaseUrl = <?= json_encode((string) (env_value('SITE_BASE_URL') ?: ''), JSON_UNESCAPED_SLASHES) ?>;
@@ -2056,7 +2058,7 @@ $writerOptions = writer_options();
             data.append('csrf_token', csrfToken);
             data.append('import_file', file);
 
-            const response = await fetch('/admin/blog-import-post.php', {
+            const response = await fetch(adminBaseUrl + 'blog-import-post.php', {
               method: 'POST',
               headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
               body: data,
@@ -2169,8 +2171,8 @@ $writerOptions = writer_options();
       let editorTabsFloating = false;
       let editorTabsFrame = 0;
       const editorBlockClipboardPrefix = 'BLOG_EDITOR_BLOCK::';
-      const yoastModuleUrl = '/admin/assets-admin/vendor/yoastseo/yoastseo.bundle.js?v=3.6.0';
-      const yoastResearcherUrl = '/admin/assets-admin/vendor/yoastseo/researcher.bundle.js?v=3.6.0';
+      const yoastModuleUrl = adminBaseUrl + 'assets-admin/vendor/yoastseo/yoastseo.bundle.js?v=3.6.0';
+      const yoastResearcherUrl = adminBaseUrl + 'assets-admin/vendor/yoastseo/researcher.bundle.js?v=3.6.0';
 
       function setSeoSidebarCollapsed(isCollapsed) {
         if (!seoSidebar || !seoSidebarToggle || !editorLayout) {
@@ -2537,7 +2539,7 @@ $writerOptions = writer_options();
             data.set('content', contentVal || '\n');
           }
 
-          const response = await fetch('/admin/blog-save.php', {
+          const response = await fetch(adminBaseUrl + 'blog-save.php', {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
             body: data
@@ -2557,7 +2559,7 @@ $writerOptions = writer_options();
             const savedId = result.blog.id || result.blog.slug || cleanSlug;
             if (editingId && !editingId.value) {
               editingId.value = savedId;
-              const newUrl = '/admin/blog-publish.php?id=' + encodeURIComponent(savedId);
+              const newUrl = adminBaseUrl + 'blog-publish.php?id=' + encodeURIComponent(savedId);
               if (window.history && window.history.replaceState) {
                 window.history.replaceState({ id: savedId }, '', newUrl);
               }
@@ -4520,7 +4522,7 @@ $writerOptions = writer_options();
           const status = block?.querySelector('.editor-slot-demo-status');
           if (status) status.textContent = 'Loading signed demo...';
           try {
-            const response = await fetch(`/api/slotlaunch-embed.php?id=${encodeURIComponent(extractedId)}`, { headers: { 'Accept': 'application/json' } });
+            const response = await fetch(`${slotLaunchEmbedUrl}?id=${encodeURIComponent(extractedId)}`, { headers: { 'Accept': 'application/json' } });
             const payload = await parseJsonResponse(response);
             if (payload && payload.url) {
               cleanUrl = payload.url;
@@ -4554,7 +4556,7 @@ $writerOptions = writer_options();
           let gameName = '';
           if (!apiId && slug) {
             try {
-              const response = await fetch(`/admin/game-search.php?slug=${encodeURIComponent(slug)}`, { headers: { 'Accept': 'application/json' } });
+              const response = await fetch(`${adminBaseUrl}game-search.php?slug=${encodeURIComponent(slug)}`, { headers: { 'Accept': 'application/json' } });
               const payload = await parseJsonResponse(response);
               const game = payload.game || (Array.isArray(payload.slots) ? payload.slots[0] : null);
               if (game) {
@@ -4611,7 +4613,7 @@ $writerOptions = writer_options();
         slotDemoSearches.set(block, state);
         results.innerHTML = '<div class="editor-slot-demo-status">Searching...</div>';
         try {
-          const request = new URL('/admin/game-search.php', window.location.origin);
+          const request = new URL(adminBaseUrl + 'game-search.php', window.location.origin);
           request.searchParams.set('search', cleanQuery);
           request.searchParams.set('limit', '8');
           const response = await fetch(request.toString(), {
@@ -4994,7 +4996,7 @@ $writerOptions = writer_options();
         setArticleImageStatus('Uploading image block...');
 
         try {
-          const response = await fetch('/admin/upload-image.php', {
+          const response = await fetch(adminBaseUrl + 'upload-image.php', {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
             body: data
@@ -5241,7 +5243,7 @@ $writerOptions = writer_options();
         setUploadStatus('Uploading image...');
 
         try {
-          const response = await fetch('/admin/upload-image.php', {
+          const response = await fetch(adminBaseUrl + 'upload-image.php', {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
             body: data
@@ -5881,7 +5883,7 @@ $writerOptions = writer_options();
         const publicWindow = shouldOpenPublicPage ? window.open('', '_blank', 'noopener') : null;
 
         try {
-          const response = await fetch('/admin/blog-save.php', {
+          const response = await fetch(adminBaseUrl + 'blog-save.php', {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
             body: data
@@ -5988,7 +5990,7 @@ $writerOptions = writer_options();
         const data = new FormData();
         data.append('csrf_token', csrfToken);
         data.append('id', id);
-        const response = await fetch('/admin/blog-edit.php', {
+        const response = await fetch(adminBaseUrl + 'blog-edit.php', {
           method: 'POST',
           headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
           body: data

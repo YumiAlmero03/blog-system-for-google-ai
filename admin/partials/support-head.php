@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title><?= h($title) ?> | Admin</title>
-<link rel="stylesheet" href="/admin/style.css">
+<link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+<link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
 <style>
 .support-container{margin:24px;padding:24px;background:var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius-lg)}
 .support-table{overflow-x:auto}.support-table table{width:100%;border-collapse:collapse}.support-table th,.support-table td{text-align:left;padding:12px;border-bottom:1px solid var(--border);vertical-align:top}

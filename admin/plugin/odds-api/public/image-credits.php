@@ -12,7 +12,7 @@ $stmt->bindValue(1, ($page-1)*50, PDO::PARAM_INT);
 $stmt->execute();
 function sports_credit_escape(string $value): string { return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 ?>
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Sports image credits</title><link rel="stylesheet" href="/admin/plugin/odds-api/public/style.css"></head><body><main>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Sports image credits</title><link rel="stylesheet" href="<?= sports_credit_escape(app_url('/admin/plugin/odds-api/public/style.css')) ?>"></head><body><main>
 <h1>Sports image credits</h1>
 <p>Logos identify their respective teams and competitions. Trademarks belong to their owners. Wikimedia thumbnails are supplied by Commons; downloaded images are otherwise unchanged.</p>
 <?php foreach ($stmt->fetchAll() as $row): $meta=json_decode($row['metadata'],true) ?: []; ?>

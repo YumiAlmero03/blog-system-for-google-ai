@@ -199,8 +199,8 @@ require __DIR__ . '/../../../partials/support-head.php';
 
 <div style="max-width: 1080px;">
   <p>
-    <a href="/admin/plugin/odds-api/registry/">Sports Categories</a> &gt;
-    <a href="/admin/plugin/odds-api/registry/registration.php?sport=<?= h($tournament['category_slug']) ?>"><?= h($tournament['category_name']) ?> Tournaments</a> &gt;
+    <a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">Sports Categories</a> &gt;
+    <a href="<?= h(app_url('/admin/plugin/odds-api/registry/registration.php')) ?>?sport=<?= h($tournament['category_slug']) ?>"><?= h($tournament['category_name']) ?> Tournaments</a> &gt;
     <span><?= h($tournament['title']) ?></span>
   </p>
 
@@ -215,12 +215,12 @@ require __DIR__ . '/../../../partials/support-head.php';
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
         <span style="font-size:1.05rem;font-weight:700;">Diagnostic Information</span>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-          <form method="post" action="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= $id ?>" style="margin:0;">
+          <form method="post" action="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= $id ?>" style="margin:0;">
             <?= csrf_input() ?>
             <input type="hidden" name="action" value="sync_participants">
             <button type="submit" class="btn btn-primary btn-sm">👥 Sync Participants</button>
           </form>
-          <form method="post" action="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= $id ?>" style="margin:0;">
+          <form method="post" action="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= $id ?>" style="margin:0;">
             <?= csrf_input() ?>
             <input type="hidden" name="action" value="enrich_logos">
             <button type="submit" class="btn btn-secondary btn-sm" <?= empty($tournament['enrich_api_url']) ? 'title="Configure Enrich API URL in tournament settings"' : 'title="Fetch logos via API-Sports"' ?>>🖼️ Enrich Logos</button>
@@ -276,7 +276,7 @@ require __DIR__ . '/../../../partials/support-head.php';
     <!-- Edit Tournament Settings Card -->
     <div class="panel-card" style="margin-bottom:0;">
       <span style="font-size:1.05rem;font-weight:700;display:block;margin-bottom:12px;">Tournament Configuration</span>
-      <form method="post" action="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= $id ?>" enctype="multipart/form-data" class="user-form" style="display:grid;gap:12px;">
+      <form method="post" action="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= $id ?>" enctype="multipart/form-data" class="user-form" style="display:grid;gap:12px;">
         <?= csrf_input() ?>
         <input type="hidden" name="action" value="save">
 
@@ -364,12 +364,12 @@ require __DIR__ . '/../../../partials/support-head.php';
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <form method="get" action="/admin/plugin/odds-api/registry/tournament-edit.php" style="margin:0;display:flex;gap:6px;align-items:center;">
+        <form method="get" action="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>" style="margin:0;display:flex;gap:6px;align-items:center;">
           <input type="hidden" name="id" value="<?= $id ?>">
           <input type="search" name="q" value="<?= h($search) ?>" placeholder="Search participant..." style="padding:4px 8px;font-size:0.85rem;">
           <button type="submit" class="btn btn-secondary btn-sm">Search</button>
           <?php if ($search !== ''): ?>
-            <a href="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= $id ?>#participants" class="btn btn-secondary btn-sm">Reset</a>
+            <a href="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= $id ?>#participants" class="btn btn-secondary btn-sm">Reset</a>
           <?php endif; ?>
         </form>
       </div>
@@ -457,7 +457,7 @@ require __DIR__ . '/../../../partials/support-head.php';
                 <button type="button" class="btn btn-secondary btn-sm" onclick="openImageModal(<?= $pJsonArgs ?>)">
                   ✏️ Edit
                 </button> ·
-                <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/team-edit.php?id=<?= (int)$p['id'] ?>">Details</a>
+                <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/team-edit.php')) ?>?id=<?= (int)$p['id'] ?>">Details</a>
               </td>
             </tr>
           <?php endforeach; ?>
@@ -491,7 +491,7 @@ require __DIR__ . '/../../../partials/support-head.php';
     </div>
 
     <!-- Edit Form -->
-    <form method="post" action="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= $id ?>#participants" enctype="multipart/form-data" style="margin-bottom:12px;">
+    <form method="post" action="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= $id ?>#participants" enctype="multipart/form-data" style="margin-bottom:12px;">
       <?= csrf_input() ?>
       <input type="hidden" name="action" value="save_participant">
       <input type="hidden" name="participant_id" id="modal-pid-upload" value="">
@@ -539,7 +539,7 @@ require __DIR__ . '/../../../partials/support-head.php';
     </form>
 
     <div style="display:flex;justify-content:flex-end;align-items:center;margin-top:8px;padding-top:10px;border-top:1px solid var(--border);">
-      <form method="post" action="/admin/plugin/odds-api/registry/tournament-edit.php?id=<?= $id ?>#participants" style="margin:0;" onsubmit="return confirm('Remove logo for this participant?');">
+      <form method="post" action="<?= h(app_url('/admin/plugin/odds-api/registry/tournament-edit.php')) ?>?id=<?= $id ?>#participants" style="margin:0;" onsubmit="return confirm('Remove logo for this participant?');">
         <?= csrf_input() ?>
         <input type="hidden" name="action" value="remove_participant_image">
         <input type="hidden" name="participant_id" id="modal-pid-remove" value="">
@@ -584,5 +584,5 @@ function openImageModal(id, name, slug, imgUrl, source, key, path, enabled) {
   document.getElementById('image-modal').showModal();
 }
 </script>
-<script src="/admin/plugin/odds-api/registry/logo-editor.js" defer></script>
+<script src="<?= h(app_url('/admin/plugin/odds-api/registry/logo-editor.js')) ?>" defer></script>
 </main></body></html>

@@ -40,7 +40,7 @@
     feedback.textContent = 'Saving…';
     const data = new FormData(form); data.set('long_description',editor.innerHTML);
     try {
-      const response = await fetch('/admin/plugin/games/save.php',{method:'POST',headers:{Accept:'application/json'},body:data});
+      const response = await fetch(form.dataset.saveUrl,{method:'POST',headers:{Accept:'application/json'},body:data});
       const payload = await response.json();
       if (!response.ok || !payload.ok) throw new Error(payload.error || 'Unable to save content.');
       feedback.textContent = 'Content saved.';

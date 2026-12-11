@@ -4,6 +4,20 @@
 to create hash password run `` php admin/scripts/generate-password.php `` input desired password then copy the hash generated to .env ADMIN_PASSWORD_HASH
 2. to activate AI assistance get an API key from [OpenRouter Keys](https://openrouter.ai/keys) and add it to `OPENROUTER_API_KEY` in `admin/.env` (default model: `nvidia/nemotron-3.5-super-vl:free`)
 
+## Bloggerist under a subfolder on Nginx
+
+For `https://example.com/bloggerist/admin/login.php`, set `APP_BASE_PATH="/bloggerist"` in `bloggerist/admin/.env`. Use `APP_BASE_PATH="/"` when Bloggerist itself is the site document root.
+
+From the public webroot, print the Nginx rules for the configured path.
+
+```sh
+php bloggerist/admin/scripts/generate-seo-files.php --nginx-config
+```
+
+In aaPanel, open the site's Nginx configuration. Add the generated rules inside its `server` block before generic static asset locations. Merge matching Bloggerist rules that are already in the block. Keep the site's existing document root, PHP handler, and frontend routing. Nginx reads these rules from the site configuration. `.htaccess` applies to Apache. See [Nginx rewrite directives](https://nginx.org/en/docs/http/ngx_http_rewrite_module.html).
+
+Check the configuration with `nginx -t`, reload it in aaPanel, and open `/bloggerist/admin/login.php` and `/bloggerist/admin/style.css`.
+
 ## settimg up chat in aapane'
 ### step 1:
 install chat socket from npm

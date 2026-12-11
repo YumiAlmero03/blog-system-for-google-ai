@@ -10,7 +10,7 @@ try {
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         require_valid_csrf();
         $saved = ($_POST['action'] ?? '') === 'writer' ? writer_profile_save($_POST) : admin_user_save($_POST);
-        header('Location: /admin/users.php?id=' . $saved . '&saved=1',true,303); exit;
+        header('Location: ' . app_url('/admin/users.php?id=') . $saved . '&saved=1',true,303); exit;
     }
     if ($id) {
         $editor = admin_user_find($id);
@@ -39,7 +39,7 @@ $title = 'Users'; require __DIR__ . '/partials/support-head.php';
 <p><label>Account status <select name="active"><option value="1" <?= !$editor || $editor['active'] ? 'selected' : '' ?>>Enabled</option><option value="0" <?= $editor && !$editor['active'] ? 'selected' : '' ?>>Disabled</option></select></label></p>
 <p><label>Role <select name="role">
 <?php foreach (auth_can('super_user') ? ['editor','admin','super_user'] : ['editor'] as $role): ?><option value="<?= h($role) ?>" <?= ($editor['role'] ?? 'editor') === $role ? 'selected' : '' ?>><?= h(ucwords(str_replace('_',' ',$role))) ?></option><?php endforeach; ?>
-</select></label></p><button class="btn btn-primary btn-sm">Save user</button> <a class="btn btn-secondary btn-sm" href="/admin/users.php">New user</a>
+</select></label></p><button class="btn btn-primary btn-sm">Save user</button> <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/users.php')) ?>">New user</a>
 </form>
 <?php endif; ?>
 <?php if ($editor): ?>
@@ -90,7 +90,7 @@ $title = 'Users'; require __DIR__ . '/partials/support-head.php';
   uploading = true; upload.disabled = remove.disabled = true; status.textContent = 'Uploading…';
   const data = new FormData(); data.set('image',upload.files[0]); data.set('csrf_token',form.elements.csrf_token.value);
   try {
-   const response = await fetch('/admin/upload-image.php',{method:'POST',body:data,credentials:'same-origin',headers:{Accept:'application/json'}});
+   const response = await fetch(<?= json_encode(app_url('/admin/upload-image.php'), JSON_UNESCAPED_SLASHES) ?>,{method:'POST',body:data,credentials:'same-origin',headers:{Accept:'application/json'}});
    const payload = await response.json();
    if (payload.csrfToken) document.querySelectorAll('input[name="csrf_token"]').forEach(input => { input.value = payload.csrfToken; });
    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Image upload failed.');

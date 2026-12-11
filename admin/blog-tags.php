@@ -13,8 +13,8 @@ require_auth();
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Blog Tags | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     .admin-container {
       max-width: 980px;
@@ -144,7 +144,7 @@ require_auth();
             <h1 style="font-size:1.6rem; color:var(--brand-dark);">Blog Tags</h1>
             <p style="font-size:0.88rem; color:var(--text-muted);">Create, rename, and remove tags used by blog posts.</p>
           </div>
-          <a href="/admin/blogs.php" class="btn btn-secondary btn-sm">Back to Blogs</a>
+          <a href="<?= h(app_url('/admin/blogs.php')) ?>" class="btn btn-secondary btn-sm">Back to Blogs</a>
         </div>
 
         <input type="hidden" id="csrf-token" value="<?= h(csrf_token()) ?>">
@@ -259,7 +259,7 @@ require_auth();
       async function loadTags() {
         const data = new FormData();
         data.append('csrf_token', csrfToken);
-        const response = await fetch('/admin/blog-tag-list.php', {
+        const response = await fetch(<?= json_encode(app_url('/admin/blog-tag-list.php'), JSON_UNESCAPED_SLASHES) ?>, {
           method: 'POST',
           headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
           body: data
@@ -278,7 +278,7 @@ require_auth();
         const data = new FormData(form);
         data.append('csrf_token', csrfToken);
         data.append('action', 'save');
-        const response = await fetch('/admin/blog-tag-save.php', {
+        const response = await fetch(<?= json_encode(app_url('/admin/blog-tag-save.php'), JSON_UNESCAPED_SLASHES) ?>, {
           method: 'POST',
           headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
           body: data
@@ -316,7 +316,7 @@ require_auth();
           data.append('csrf_token', csrfToken);
           data.append('action', 'delete');
           data.append('id', tag.id);
-          const response = await fetch('/admin/blog-tag-save.php', {
+          const response = await fetch(<?= json_encode(app_url('/admin/blog-tag-save.php'), JSON_UNESCAPED_SLASHES) ?>, {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
             body: data

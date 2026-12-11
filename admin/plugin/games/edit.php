@@ -14,9 +14,9 @@ $long = (string)$game['long_description'];
 // Plain-text imports remain readable; existing HTML is safely loaded as HTML.
 $editorHtml = preg_match('/<\/?[a-z][^>]*>/i',$long) ? slot_content_html($long) : '<p>' . nl2br(h($long)) . '</p>';
 ?>
-<link rel="stylesheet" href="/admin/content-editor.css">
-<p><a href="/admin/plugin/games/">Back to Games</a></p>
-<form id="slot-content-form">
+<link rel="stylesheet" href="<?= h(app_url('/admin/content-editor.css')) ?>">
+<p><a href="<?= h(app_url('/admin/plugin/games/')) ?>">Back to Games</a></p>
+<form id="slot-content-form" data-save-url="<?= h(app_url('/admin/plugin/games/save.php')) ?>">
 <?= csrf_input() ?><input type="hidden" name="id" value="<?= h($game['id']) ?>">
 <div class="slot-fields">
 <input type="hidden" name="is_viewable" value="0">
@@ -34,5 +34,5 @@ $editorHtml = preg_match('/<\/?[a-z][^>]*>/i',$long) ? slot_content_html($long) 
 <div id="slot-editor" class="slot-content-editor" role="textbox" aria-label="Long description" aria-multiline="true" contenteditable="true"><?= $editorHtml ?></div>
 <p id="slot-feedback" role="status"></p><button class="btn btn-primary" type="submit">Save content</button>
 </form>
-<script src="/admin/content-editor.js" defer></script><script src="/admin/plugin/games/editor.js" defer></script>
+<script src="<?= h(app_url('/admin/content-editor.js')) ?>" defer></script><script src="<?= h(app_url('/admin/plugin/games/editor.js')) ?>" defer></script>
 </main></body></html>

@@ -10,7 +10,7 @@ try {
         require_valid_csrf();
         try {
             chat_auto_change(is_string($_POST['action'] ?? null) ? $_POST['action'] : '',$_POST);
-            header('Location: /admin/chat-auto-responses.php?saved=1',true,303);
+            header('Location: ' . app_url('/admin/chat-auto-responses.php?saved=1'),true,303);
             exit;
         } catch (InvalidArgumentException $e) {
             http_response_code(422); $error = $e->getMessage();
@@ -26,13 +26,13 @@ try {
 } catch (Throwable $e) { http_response_code(500); $error = 'Automatic responses are unavailable.'; }
 $title = 'Automatic Chat Replies'; require __DIR__ . '/partials/support-head.php';
 ?>
-<p><a href="/admin/live-chat.php">Back to Live Chat</a></p>
+<p><a href="<?= h(app_url('/admin/live-chat.php')) ?>">Back to Live Chat</a></p>
 <p>Add unlimited matching rules. Choose up to 5 enabled suggestions for the chat support layout. Matching ignores letter case and extra spaces; the longest matching phrase wins, with the first saved rule winning ties.</p>
 <p>Enabled replies also provide the AI with support information. Add accurate steps and links for registration, login, and other common questions. Matching phrases send the saved reply immediately; other questions can use this information in an AI response. For unresolved issues, the AI can ask for an email address or contact number to help proceed with the issue in Live Chat. Relevant public blog and sitemap pages can be shared as clickable links.</p>
 <?php if ($error): ?><p role="alert" class="support-error"><?= h($error) ?></p><?php endif; ?>
 <?php if (isset($_GET['saved'])): ?><p role="status">Automatic replies saved.</p><?php endif; ?>
 <h2><?= $edit['id'] !== '' ? 'Edit reply' : 'Add reply' ?></h2>
-<form method="post" action="/admin/chat-auto-responses.php">
+<form method="post" action="<?= h(app_url('/admin/chat-auto-responses.php')) ?>">
 <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
 <input type="hidden" name="action" value="save"><input type="hidden" name="id" value="<?= h($edit['id']) ?>">
 <p><label>Suggestion label <input name="label" maxlength="120" placeholder="How to deposit" value="<?= h($edit['label']) ?>" required></label></p>
@@ -48,11 +48,11 @@ $title = 'Automatic Chat Replies'; require __DIR__ . '/partials/support-head.php
 <p id="reply-link-error" class="support-error" role="alert"></p>
 <p>Reply preview</p><div id="reply-preview" class="support-message support-text"></div>
 <div class="support-actions"><label><input type="checkbox" name="enabled" value="1" <?= $edit['enabled'] ? 'checked' : '' ?>> Enabled</label><label><input type="checkbox" name="suggested" value="1" <?= $edit['suggested'] ? 'checked' : '' ?>> Suggested chat</label></div>
-<div class="support-actions"><button class="btn btn-primary btn-sm">Save reply</button><a class="btn btn-secondary btn-sm" href="/admin/chat-auto-responses.php">Clear form</a></div>
+<div class="support-actions"><button class="btn btn-primary btn-sm">Save reply</button><a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/chat-auto-responses.php')) ?>">Clear form</a></div>
 </form>
 <div class="support-table"><table data-paginate data-pagination-label="Automatic replies"><thead><tr><th>Label</th><th>Matching phrases</th><th>Reply</th><th>Status</th><th>Actions</th></tr></thead><tbody>
 <?php foreach ($rules as $rule): ?>
-<tr><td><?= h($rule['label']) ?></td><td class="support-text"><?= h(implode("\n",$rule['keywords'])) ?></td><td class="support-text" data-reply-preview><?= h($rule['response']) ?></td><td><?= $rule['enabled'] ? 'Enabled' : 'Disabled' ?><?= $rule['suggested'] ? ' · Suggested' : '' ?></td><td><a href="?edit=<?= h($rule['id']) ?>">Edit</a><form method="post" action="/admin/chat-auto-responses.php"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= h($rule['id']) ?>"><button class="btn btn-secondary btn-sm">Delete</button></form></td></tr>
+<tr><td><?= h($rule['label']) ?></td><td class="support-text"><?= h(implode("\n",$rule['keywords'])) ?></td><td class="support-text" data-reply-preview><?= h($rule['response']) ?></td><td><?= $rule['enabled'] ? 'Enabled' : 'Disabled' ?><?= $rule['suggested'] ? ' · Suggested' : '' ?></td><td><a href="?edit=<?= h($rule['id']) ?>">Edit</a><form method="post" action="<?= h(app_url('/admin/chat-auto-responses.php')) ?>"><input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= h($rule['id']) ?>"><button class="btn btn-secondary btn-sm">Delete</button></form></td></tr>
 <?php endforeach; ?>
 <?php if (!$rules): ?><tr><td colspan="5">No automatic replies yet. Add your deposit and bonus instructions above.</td></tr><?php endif; ?>
-</tbody></table></div></main><script type="module" src="/admin/chat-auto-responses.js"></script></body></html>
+</tbody></table></div></main><script type="module" src="<?= h(app_url('/admin/chat-auto-responses.js')) ?>"></script></body></html>

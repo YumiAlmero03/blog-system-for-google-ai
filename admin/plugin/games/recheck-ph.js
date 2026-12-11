@@ -28,7 +28,7 @@
           body.set('after_id', String(progress.afterId));
           if (progress.maxId !== null) body.set('max_id', String(progress.maxId));
         }
-        const response = await fetch('/admin/plugin/games/recheck-ph.php', {
+        const response = await fetch(output.dataset?.recheckUrl || '/admin/plugin/games/recheck-ph.php', {
           method: 'POST', body, credentials: 'same-origin', headers: { Accept: 'application/json' }
         });
         let result;

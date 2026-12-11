@@ -13,8 +13,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 $oddsConfig = odds_api_config();
 $title = 'Odds API Settings'; require __DIR__ . '/../../partials/support-head.php';
 ?>
-<link rel="stylesheet" href="/admin/plugin/odds-api/sports/editor.css">
-<p><a href="/admin/plugin/odds-api/">Sports iframe editor</a></p>
+<link rel="stylesheet" href="<?= h(app_url('/admin/plugin/odds-api/sports/editor.css')) ?>">
+<p><a href="<?= h(app_url('/admin/plugin/odds-api/')) ?>">Sports iframe editor</a></p>
 <?php if ($error): ?><p role="alert"><?= h($error) ?></p><?php endif ?>
 <?php if ($saved): ?><p role="status">Odds API settings saved.</p><?php endif ?>
           <form method="post" class="settings-card" id="odds-api">
@@ -29,7 +29,7 @@ $title = 'Odds API Settings'; require __DIR__ . '/../../partials/support-head.ph
               <label><input type="checkbox" name="clear_api_key" value="1"> Remove saved key (disable Odds API first)</label>
             </div>
             <div class="form-row"><label for="odds-regions">regions</label><input id="odds-regions" name="regions" type="text" value="<?= h($oddsConfig['regions']) ?>" maxlength="1000" required><p>Comma-separated: us, us2, uk, au, eu.</p></div>
-            <p>Choose markets, bookmakers, and arrange display fields in the <a href="/admin/plugin/odds-api/sports/">iframe editor</a>.</p>
-            <div class="actions"><button type="submit" name="action" value="save_odds_api" class="btn btn-primary btn-sm">Save Odds API Settings</button><a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/sports/">Sport / Competition</a></div>
+            <p>Choose markets, bookmakers, and arrange display fields in the <a href="<?= h(app_url('/admin/plugin/odds-api/sports/')) ?>">iframe editor</a>.</p>
+            <div class="actions"><button type="submit" name="action" value="save_odds_api" class="btn btn-primary btn-sm">Save Odds API Settings</button><a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/sports/')) ?>">Sport / Competition</a></div>
           </form>
 </main></body></html>

@@ -56,8 +56,8 @@ $displayTz = admin_display_timezone();
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Play Now Tracker | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     .admin-container {
       max-width: 1180px;
@@ -282,12 +282,12 @@ $displayTz = admin_display_timezone();
             <h1 style="font-size:1.6rem; color:var(--brand-dark);">Play Now Tracker</h1>
             <p style="font-size:0.88rem; color:var(--text-muted);">Track every Play Now click, button label, source page, target URL, and user IP.</p>
           </div>
-          <a href="/admin/blogs.php" class="btn btn-secondary btn-sm">Back to Blogs</a>
+          <a href="<?= h(app_url('/admin/blogs.php')) ?>" class="btn btn-secondary btn-sm">Back to Blogs</a>
         </div>
 
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
           <?php foreach ($periods as $key => $label): ?><a class="btn <?= $period === $key ? 'btn-primary' : 'btn-secondary' ?> btn-sm" href="?period=<?= h($key) ?>"><?= h($label) ?></a><?php endforeach; ?>
-          <a class="btn btn-secondary btn-sm" href="/admin/playnow-promos.php">Manage promo links</a>
+          <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/playnow-promos.php')) ?>">Manage promo links</a>
         </div>
         <p style="font-size:0.82rem; color:var(--text-muted); margin:0 0 18px;">Showing: <?= h($periods[$period]) ?><?= $period !== 'all' ? ' (based on recorded click events)' : '' ?></p>
 

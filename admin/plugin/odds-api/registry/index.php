@@ -130,8 +130,8 @@ require __DIR__ . '/../../../partials/support-head.php';
   <div>
     <div class="flex-between" style="margin-bottom: 16px;">
       <div>
-        <a href="/admin/settings.php">← Back to Settings</a> ·
-        <a href="/admin/plugin/odds-api/sports/">Odds API Layouts</a>
+        <a href="<?= h(app_url('/admin/settings.php')) ?>">← Back to Settings</a> ·
+        <a href="<?= h(app_url('/admin/plugin/odds-api/sports/')) ?>">Odds API Layouts</a>
       </div>
       <div class="actions-bar">
         <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('keys-modal').showModal()">🔑 API Keys (Odds: <?= $oddsKey !== '' ? 'OK' : 'Missing' ?> · API-Sports: <?= $apiSportsKey !== '' ? 'OK' : 'Optional' ?>)</button>
@@ -148,7 +148,7 @@ require __DIR__ . '/../../../partials/support-head.php';
           <button type="submit" class="btn btn-secondary btn-sm" onclick="return confirm('Sync participants for all enabled tournaments from The Odds API?');">👥 Sync All Participants</button>
         </form>
 
-        <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/images.php">🖼️ Enrich Logos</a>
+        <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/images.php')) ?>">🖼️ Enrich Logos</a>
 
         <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('add-cat-modal').showModal()">+ Add Category</button>
       </div>
@@ -189,10 +189,10 @@ require __DIR__ . '/../../../partials/support-head.php';
                     <span class="sport-thumb-empty">—</span>
                   <?php endif; ?>
                 </td>
-                <td><strong><a href="/admin/plugin/odds-api/registry/edit.php?id=<?= (int) $cat['id'] ?>"><?= h($cat['name']) ?></a></strong></td>
+                <td><strong><a href="<?= h(app_url('/admin/plugin/odds-api/registry/edit.php')) ?>?id=<?= (int) $cat['id'] ?>"><?= h($cat['name']) ?></a></strong></td>
                 <td><code><?= h($cat['slug']) ?></code></td>
                 <td><code><?= h($cat['image_key']) ?></code></td>
-                <td><a href="/admin/plugin/odds-api/registry/registration.php?sport=<?= h($cat['slug']) ?>"><strong><?= (int) $cat['tournaments_count'] ?> tournament(s)</strong></a></td>
+                <td><a href="<?= h(app_url('/admin/plugin/odds-api/registry/registration.php')) ?>?sport=<?= h($cat['slug']) ?>"><strong><?= (int) $cat['tournaments_count'] ?> tournament(s)</strong></a></td>
                 <td>
                   <form method="post" style="margin:0;display:inline;">
                     <?= csrf_input() ?>
@@ -204,8 +204,8 @@ require __DIR__ . '/../../../partials/support-head.php';
                   </form>
                 </td>
                 <td>
-                  <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/registration.php?sport=<?= h($cat['slug']) ?>">Tournaments</a> ·
-                  <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/edit.php?id=<?= (int) $cat['id'] ?>">Edit</a>
+                  <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/registration.php')) ?>?sport=<?= h($cat['slug']) ?>">Tournaments</a> ·
+                  <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/edit.php')) ?>?id=<?= (int) $cat['id'] ?>">Edit</a>
                   <form method="post" style="display:inline;" onsubmit="return confirm('Delete category “<?= h($cat['name']) ?>” and its tournaments?');">
                     <?= csrf_input() ?>
                     <input type="hidden" name="action" value="delete_category">

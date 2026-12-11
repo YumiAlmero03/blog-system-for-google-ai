@@ -35,10 +35,10 @@ require __DIR__ . '/../../../partials/support-head.php';
 </style>
 
 <div>
-  <p><a href="/admin/plugin/odds-api/registry/">← Back to Sports Registry</a>
+  <p><a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">← Back to Sports Registry</a>
   <?php if ($sport): ?>
-    · <a href="/admin/plugin/odds-api/registry/registration.php?sport=<?= h($sport['slug']) ?>">Setup & Tournaments</a>
-    · <a href="/admin/plugin/odds-api/registry/edit.php?id=<?= $sportId ?>">Edit Category</a>
+    · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/registration.php')) ?>?sport=<?= h($sport['slug']) ?>">Setup & Tournaments</a>
+    · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/edit.php')) ?>?id=<?= $sportId ?>">Edit Category</a>
   <?php endif; ?>
   </p>
 
@@ -57,7 +57,7 @@ require __DIR__ . '/../../../partials/support-head.php';
       <input type="search" name="q" value="<?= h($search) ?>" placeholder="Search name or ID..." style="padding:4px 8px;">
       <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
       <?php if ($search !== '' || $selectedComp > 0): ?>
-        <a href="/admin/plugin/odds-api/registry/teams.php<?= $sport ? '?sport=' . h($sport['slug']) : '' ?>" class="btn btn-secondary btn-sm">Reset</a>
+        <a href="<?= h(app_url('/admin/plugin/odds-api/registry/teams.php')) ?><?= $sport ? '?sport=' . h($sport['slug']) : '' ?>" class="btn btn-secondary btn-sm">Reset</a>
       <?php endif; ?>
     </form>
   </div>
@@ -92,7 +92,7 @@ require __DIR__ . '/../../../partials/support-head.php';
                 <span class="team-thumb-empty"><?= $t['image_failure'] ? '⚠️' : '—' ?></span>
               <?php endif; ?>
             </td>
-            <td><strong><a href="/admin/plugin/odds-api/registry/team-edit.php?id=<?= (int) $t['id'] ?>"><?= h($t['name']) ?></a></strong></td>
+            <td><strong><a href="<?= h(app_url('/admin/plugin/odds-api/registry/team-edit.php')) ?>?id=<?= (int) $t['id'] ?>"><?= h($t['name']) ?></a></strong></td>
             <td><code><?= h($t['participant_id'] ?: $t['slug']) ?></code></td>
             <td><?= h($t['category_name']) ?></td>
             <td><small><?= h($t['tournaments_titles'] ?: ($t['odds_sport_key'] ?: '—')) ?></small></td>
@@ -109,8 +109,8 @@ require __DIR__ . '/../../../partials/support-head.php';
             <td><span class="badge <?= $t['enabled'] ? 'badge-on' : 'badge-off' ?>"><?= $t['enabled'] ? 'On' : 'Off' ?></span></td>
             <td><small><?= date('M j, Y', (int) $t['updated_at']) ?></small></td>
             <td>
-              <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/team-edit.php?id=<?= (int) $t['id'] ?>">Edit</a>
-              <a class="btn btn-secondary btn-sm" href="/admin/plugin/odds-api/registry/team-edit.php?id=<?= (int)$t['id'] ?>#logo">Edit Logo</a>
+              <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/team-edit.php')) ?>?id=<?= (int) $t['id'] ?>">Edit</a>
+              <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/odds-api/registry/team-edit.php')) ?>?id=<?= (int)$t['id'] ?>#logo">Edit Logo</a>
             </td>
           </tr>
         <?php endforeach; ?>

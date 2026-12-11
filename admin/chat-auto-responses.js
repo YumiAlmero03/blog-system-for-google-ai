@@ -1,4 +1,4 @@
-import { renderChatMessage } from '/chat-message.js';
+import { renderChatMessage } from '../chat-message.js';
 
 const reply = document.getElementById('automatic-reply');
 const label = document.getElementById('reply-link-label');

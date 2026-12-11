@@ -23,11 +23,11 @@ $title = 'Live Chat'; require __DIR__ . '/partials/support-head.php';
 <label><input type="checkbox" id="chat-available" checked> Available for live support</label>
 <span id="chat-presence-status" role="status">Connecting…</span>
 </div>
-<script src="/admin/live-chat.js" type="module"></script>
-<?php if (auth_can('admin')): ?><p><a class="btn btn-secondary btn-sm" href="/admin/chat-auto-responses.php">Automatic replies</a></p><?php endif; ?>
+<script src="<?= h(app_url('/admin/live-chat.js')) ?>" type="module"></script>
+<?php if (auth_can('admin')): ?><p><a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/chat-auto-responses.php')) ?>">Automatic replies</a></p><?php endif; ?>
 <?php if ($error): ?><p role="alert" class="support-error"><?= h($error) ?></p><?php endif; ?>
 <?php if ($chat): ?>
-<p><a href="/admin/live-chat.php">Back to Live Chat</a></p>
+<p><a href="<?= h(app_url('/admin/live-chat.php')) ?>">Back to Live Chat</a></p>
 <h2><?= h(($chat['name'] ?? '') ?: 'Guest') ?></h2>
 <p>Player: <span class="player-presence" data-player-presence="<?= h($id) ?>" data-online="unknown" role="status">Checking…</span></p>
 <p>Created <?= h(admin_format_date($chat['startedAt'] ?? '')) ?> · Updated <?= h(admin_format_date($chat['updatedAt'] ?? '')) ?></p>

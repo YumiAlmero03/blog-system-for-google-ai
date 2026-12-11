@@ -133,7 +133,7 @@ $fields = ['website_name'=>'Website Name','website_url'=>'Website URL','google_a
  }
  form.addEventListener('submit', async event => {
   event.preventDefault(); save.disabled = upload.disabled = true; result.textContent = 'Saving…';
-  try { await send('/api/settings/seo.php',new FormData(form)); result.textContent = 'SEO settings saved.'; }
+  try { await send(<?= json_encode(app_url('/api/settings/seo.php'), JSON_UNESCAPED_SLASHES) ?>,new FormData(form)); result.textContent = 'SEO settings saved.'; }
   catch (error) { result.textContent = error.message; }
   finally { save.disabled = upload.disabled = false; }
  });
@@ -141,7 +141,7 @@ $fields = ['website_name'=>'Website Name','website_url'=>'Website URL','google_a
   if (!upload.files[0]) return;
   save.disabled = upload.disabled = true; result.textContent = 'Uploading…';
   const data = new FormData(); data.set('image',upload.files[0]); data.set('csrf_token',csrf.value);
-  try { const payload = await send('/admin/upload-image.php',data); if (payload.csrfToken) csrf.value = payload.csrfToken; form.elements.default_og_image.value = payload.path; result.textContent = 'Image uploaded. Save SEO settings to apply it.'; }
+  try { const payload = await send(<?= json_encode(app_url('/admin/upload-image.php'), JSON_UNESCAPED_SLASHES) ?>,data); if (payload.csrfToken) csrf.value = payload.csrfToken; form.elements.default_og_image.value = payload.path; result.textContent = 'Image uploaded. Save SEO settings to apply it.'; }
   catch (error) { result.textContent = error.message; }
   finally { save.disabled = upload.disabled = false; upload.value = ''; }
  });

@@ -60,7 +60,7 @@ $title = 'Edit ' . $sport['name'];
 require __DIR__ . '/../../../partials/support-head.php';
 ?>
 <div style="max-width: 680px;">
-  <p><a href="/admin/plugin/odds-api/registry/">← Back to Sports Categories</a> · <a href="/admin/plugin/odds-api/registry/registration.php?sport=<?= h($sport['slug']) ?>">Tournament List</a></p>
+  <p><a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">← Back to Sports Categories</a> · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/registration.php')) ?>?sport=<?= h($sport['slug']) ?>">Tournament List</a></p>
 
   <span style="font-size:1.25rem;font-weight:700;display:block;margin-bottom:14px;">Edit Sports Category — <?= h($sport['name']) ?></span>
 
@@ -103,7 +103,7 @@ require __DIR__ . '/../../../partials/support-head.php';
 
     <div style="display:flex;gap:10px;margin-top:12px;">
       <button type="submit" class="btn btn-primary">Save Changes</button>
-      <a href="/admin/plugin/odds-api/registry/" class="btn btn-secondary">Cancel</a>
+      <a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>" class="btn btn-secondary">Cancel</a>
     </div>
   </form>
 </div>

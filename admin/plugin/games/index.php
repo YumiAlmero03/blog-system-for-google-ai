@@ -29,7 +29,7 @@ function admin_slots_page_url(int $page): string
 {
     $params = $_GET;
     $params['page'] = (string) $page;
-    return '/admin/plugin/games/?' . http_build_query($params);
+    return app_url('/admin/plugin/games/?') . http_build_query($params);
 }
 
 $pdo = blogs_pdo();
@@ -70,10 +70,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
     csrf_rotate();
     $redirect = '/admin/plugin/games/';
-    if (isset($_POST['return_to']) && is_string($_POST['return_to']) && str_starts_with($_POST['return_to'], '/admin/plugin/games/')) {
-        $redirect = $_POST['return_to'];
+    $returnTo = app_route_path(is_string($_POST['return_to'] ?? null) ? $_POST['return_to'] : '');
+    if (str_starts_with($returnTo, '/admin/plugin/games/')) {
+        $redirect = $returnTo;
     }
-    header('Location: ' . $redirect, true, 303);
+    header('Location: ' . app_url($redirect), true, 303);
     exit;
 }
 
@@ -170,8 +171,8 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Games | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     body {
       background: #f6f7f9;
@@ -373,14 +374,14 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <?php if (auth_can('admin')): ?>
             <button type="button" class="btn btn-secondary btn-sm" data-recheck-ph="">Recheck PH Availability</button>
-            <a href="/admin/plugin/games/providers.php" class="btn btn-secondary btn-sm">Providers</a>
-            <a href="/admin/plugin/games/settings.php" class="btn btn-secondary btn-sm">Games Settings</a>
+            <a href="<?= h(app_url('/admin/plugin/games/providers.php')) ?>" class="btn btn-secondary btn-sm">Providers</a>
+            <a href="<?= h(app_url('/admin/plugin/games/settings.php')) ?>" class="btn btn-secondary btn-sm">Games Settings</a>
             <?php endif; ?>
-            <a href="/admin/plugin/games/" class="btn btn-secondary btn-sm">Reset</a>
+            <a href="<?= h(app_url('/admin/plugin/games/')) ?>" class="btn btn-secondary btn-sm">Reset</a>
           </div>
         </div>
 
-        <p id="ph-recheck-status" role="status" aria-live="polite"></p>
+        <p id="ph-recheck-status" role="status" aria-live="polite" data-recheck-url="<?= h(app_url('/admin/plugin/games/recheck-ph.php')) ?>"></p>
         <div class="slot-metrics">
           <div class="slot-metric"><strong><?= number_format($total) ?></strong><span>Filtered Games</span></div>
           <div class="slot-metric"><strong><?= number_format($eligibleCount) ?></strong><span>Total Games</span></div>
@@ -388,7 +389,7 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
           <div class="slot-metric"><strong><?= number_format($featuredCount) ?></strong><span>Featured</span></div>
         </div>
 
-        <form class="slot-filters" method="get" action="/admin/plugin/games/">
+        <form class="slot-filters" method="get" action="<?= h(app_url('/admin/plugin/games/')) ?>">
           <input class="slot-input" type="search" name="search" value="<?= h($search) ?>" placeholder="Search name, slug, provider, type...">
           <select class="slot-select" name="provider">
             <option value="">All providers</option>
@@ -459,7 +460,7 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
                 <?php if (auth_can('admin')): ?>
                 <button type="button" class="btn btn-secondary btn-sm" data-recheck-ph="<?= (int)$slot['id'] ?>">Recheck PH</button>
                 <?php endif; ?>
-                <form class="slot-featured-form" method="post" action="/admin/plugin/games/">
+                <form class="slot-featured-form" method="post" action="<?= h(app_url('/admin/plugin/games/')) ?>">
                   <?= csrf_input() ?>
                   <input type="hidden" name="action" value="visibility">
                   <input type="hidden" name="slot_id" value="<?= (int)$slot['id'] ?>">
@@ -468,7 +469,7 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
                   <label class="slot-featured-label"><input type="checkbox" name="is_viewable" value="1" <?= (int)$slot['is_viewable'] === 1 ? 'checked' : '' ?> onchange="this.form.submit()"> Viewable</label>
                 </form>
 
-                <form class="slot-featured-form" method="post" action="/admin/plugin/games/">
+                <form class="slot-featured-form" method="post" action="<?= h(app_url('/admin/plugin/games/')) ?>">
                   <?= csrf_input() ?>
                   <input type="hidden" name="slot_id" value="<?= (int) $slot['id'] ?>">
                   <input type="hidden" name="return_to" value="<?= h($_SERVER['REQUEST_URI'] ?? '/admin/plugin/games/') ?>">
@@ -478,7 +479,7 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
                     Featured
                   </label>
                 </form>
-                <a class="btn btn-secondary btn-sm" href="/admin/plugin/games/edit.php?id=<?= h($slot['id']) ?>">Edit Content</a>
+                <a class="btn btn-secondary btn-sm" href="<?= h(app_url('/admin/plugin/games/edit.php')) ?>?id=<?= h($slot['id']) ?>">Edit Content</a>
                 <a class="btn btn-primary btn-sm" href="/game/<?= h(rawurlencode((string) $slot['slug'])) ?>/" target="_blank" rel="noopener">View</a>
                 <?php if ($slot['url'] !== ''): ?>
                   <a class="btn btn-secondary btn-sm" href="<?= h($slot['url']) ?>" target="_blank" rel="noopener nofollow">Open</a>
@@ -500,6 +501,6 @@ $featuredCount = (int) $pdo->query('SELECT COUNT(*) FROM games WHERE ' . $eligib
       </div>
     </main>
   </div>
-<script src="/admin/plugin/games/recheck-ph.js?v=<?= filemtime(__DIR__ . '/recheck-ph.js') ?>" defer></script>
+<script src="<?= h(app_url('/admin/plugin/games/recheck-ph.js')) ?>?v=<?= filemtime(__DIR__ . '/recheck-ph.js') ?>" defer></script>
 </body>
 </html>

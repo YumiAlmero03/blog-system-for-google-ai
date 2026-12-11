@@ -20,7 +20,7 @@ $retryMinutes = isset($_GET['retry']) && ctype_digit((string) $_GET['retry']) ? 
   <title>Admin Login | Blog Manager</title>
   <meta name="robots" content="noindex, nofollow">
   <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
-  <link rel="icon" href="/assets/favicon.ico">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     .admin-login-box {
       max-width: 420px;

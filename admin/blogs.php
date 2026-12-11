@@ -17,7 +17,7 @@ $blogCategoryOptions = blog_categories_all();
   <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
   <link rel="stylesheet" href="<?= h(app_url('/admin/tag-multiselect.css')) ?>">
   <script src="<?= h(app_url('/admin/tag-multiselect.js')) ?>"></script>
-  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     .admin-container {
       width: 100%;

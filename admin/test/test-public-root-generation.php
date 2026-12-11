@@ -1,7 +1,7 @@
 <?php
 /**
  * Checks that all public file generation (blog sitemap, game sitemaps, sitemap index,
- * robots.txt, llms.txt, static routes) targets the outer public web root outside `bloggerist/`.
+ * robots.txt, llms.txt, .htaccess, static routes) targets the outer public web root outside `bloggerist/`.
  *
  * Uses temporary storage and output directories so live site files are not modified.
  *
@@ -19,6 +19,7 @@ mkdir($tmp . '/storage', 0700, true);
 mkdir($tmp . '/public', 0700, true);
 
 putenv('APP_STORAGE_DIR=' . $tmp . '/storage');
+putenv('DB_TYPE=sqlite');
 putenv('SITE_BASE_URL=https://example.test');
 putenv('BLOG_SITEMAP_OUTPUT_DIR=' . $tmp . '/public');
 putenv('GAME_SITEMAP_OUTPUT_DIR=' . $tmp . '/public');
@@ -50,6 +51,23 @@ function pub_cleanup(string $dir): void
         $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
     }
     rmdir($dir);
+}
+
+function pub_run_seo_generator(string ...$options): string
+{
+    $process = proc_open(
+        [PHP_BINARY, __DIR__ . '/../scripts/generate-seo-files.php', '--skip-games', '--skip-llms', ...$options],
+        [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+        $pipes
+    );
+    if (!is_resource($process)) {
+        throw new RuntimeException('Unable to launch the SEO generator.');
+    }
+
+    $log = (string) stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    pub_check(proc_close($process) === 0, 'SEO generator succeeds. ' . trim($log));
+    return $log;
 }
 
 try {
@@ -133,6 +151,43 @@ try {
     // 7. Deleting the published post removes it from sitemap-blog.xml.
     blogs_delete('outside-root-post');
     pub_check(!str_contains((string) file_get_contents($tmp . '/public/sitemap-blog.xml'), 'outside-root-post'), 'Deleted post removed from sitemap-blog.xml');
+
+    // 8. The CLI creates missing Apache rules in the output directory and preserves custom rules on reruns.
+    $htaccess = $tmp . '/public/.htaccess';
+    $log = pub_run_seo_generator();
+    pub_check(is_file($htaccess) && file_get_contents($htaccess) === file_get_contents($installRoot . '/.htaccess'), 'Bundled .htaccess generated in public root');
+    pub_check(str_contains($log, 'Created ' . realpath($htaccess)), 'CLI reports the new .htaccess');
+
+    $customRules = "# Site rules\nOptions -Indexes\n";
+    file_put_contents($htaccess, $customRules);
+    $log = pub_run_seo_generator('--output=' . $tmp . '/public');
+    pub_check(file_get_contents($htaccess) === $customRules, 'CLI keeps custom .htaccess on reruns');
+    pub_check(str_contains($log, 'Kept existing ' . $htaccess), 'CLI reports the preserved .htaccess');
+
+    // 9. Nginx instructions are tied to the deployment URL and only print to stdout.
+    putenv('APP_BASE_PATH=/bloggerist');
+    $missingOutput = $tmp . '/nginx-only';
+    $nginx = pub_run_seo_generator('--nginx-config', '--output=' . $missingOutput);
+    pub_check(!file_exists($missingOutput) && !str_contains($nginx, 'Public output directory:'), 'Printing Nginx config skips SEO file generation');
+    pub_check(str_contains($nginx, '^/bloggerist/admin/.*\.(?:avif|css|') && str_contains($nginx, '/bloggerist/admin/login.php last;'), 'Mounted admin assets and login use APP_BASE_PATH');
+    pub_check(str_contains($nginx, 'try_files $uri /bloggerist$uri /bloggerist/admin$uri =404;'), 'Root image URLs fall back to bundled uploads');
+    pub_check(str_contains($nginx, 'settings/seo|slotlaunch-embed') && !str_contains($nginx, 'sports-tv'), 'Legacy root aliases target Bloggerist APIs');
+
+    preg_match_all('#^if \(\$uri ~\* "([^"]+)"\) \{\n    return 404;#m', $nginx, $denyRules);
+    $nginxDenies = static function (string $uri) use ($denyRules): bool {
+        foreach ($denyRules[1] as $pattern) {
+            if (preg_match('#' . $pattern . '#i', $uri) === 1) {
+                return true;
+            }
+        }
+        return false;
+    };
+    pub_check($nginxDenies('/bloggerist/admin/.env') && $nginxDenies('/admin/plugin/games/includes/storage.php'), 'Nginx rules guard mounted private files and legacy internal scripts');
+    pub_check($nginxDenies('/bloggerist/admin/uploads/blogs/item.php') && !$nginxDenies('/bloggerist/admin/style.css'), 'Nginx rules block executable uploads and allow admin styles');
+
+    putenv('APP_BASE_PATH=/');
+    $nginx = pub_run_seo_generator('--nginx-config');
+    pub_check(str_contains($nginx, '^/admin/.*\.(?:avif|css|') && !str_contains($nginx, '/bloggerist/'), 'Root installation uses root-level Nginx rules');
 
     echo "PASS: {$checks} public root generation checks\n";
 } finally {

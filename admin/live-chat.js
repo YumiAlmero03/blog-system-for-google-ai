@@ -1,8 +1,9 @@
-import { renderChatMessage } from '/chat-message.js';
+import { renderChatMessage } from '../chat-message.js';
 
 (() => {
   const presence = document.getElementById('chat-presence');
   const available = document.getElementById('chat-available');
+  const chatSessionUrl = new URL('../api/chat-session.php', import.meta.url).href;
   const clientId = crypto.randomUUID();
   let presenceBusy = false;
   async function heartbeat() {
@@ -10,7 +11,7 @@ import { renderChatMessage } from '/chat-message.js';
     presenceBusy = true;
     try {
       const online = available.checked && !document.hidden;
-      const response = await fetch('/api/chat-session.php', {
+      const response = await fetch(chatSessionUrl, {
         method: 'POST', headers: { Accept: 'application/json' },
         body: new URLSearchParams({ admin_action: 'presence', client_id: clientId,
           online: online ? '1' : '0', csrf_token: presence.dataset.csrf }),
@@ -24,7 +25,7 @@ import { renderChatMessage } from '/chat-message.js';
   available?.addEventListener('change', heartbeat);
   document.addEventListener('visibilitychange', heartbeat);
   window.addEventListener('pagehide', () => {
-    if (presence) navigator.sendBeacon('/api/chat-session.php', new URLSearchParams({ admin_action: 'presence',
+    if (presence) navigator.sendBeacon(chatSessionUrl, new URLSearchParams({ admin_action: 'presence',
       client_id: clientId, online: '0', csrf_token: presence.dataset.csrf }));
   });
   heartbeat(); setInterval(heartbeat,25000);
@@ -44,7 +45,7 @@ import { renderChatMessage } from '/chat-message.js';
       try {
         const query = new URLSearchParams({ admin_action: 'player_presence' });
         playerBadges.forEach(badge => query.append('session_ids[]', badge.dataset.playerPresence));
-        const response = await fetch('/api/chat-session.php?' + query, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        const response = await fetch(chatSessionUrl + '?' + query, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error('Presence unavailable.');
         playerBadges.forEach(badge => updatePlayer(badge, data.players[badge.dataset.playerPresence]));
@@ -65,7 +66,7 @@ import { renderChatMessage } from '/chat-message.js';
     polling = true;
     try {
       const query = new URLSearchParams({admin_action: 'messages', session_id: root.dataset.chatId, version});
-      const response = await fetch('/api/chat-session.php?' + query, {headers: {Accept: 'application/json'}, cache: 'no-store', signal: AbortSignal.timeout(10000)});
+      const response = await fetch(chatSessionUrl + '?' + query, {headers: {Accept: 'application/json'}, cache: 'no-store', signal: AbortSignal.timeout(10000)});
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'Unable to load messages.');
       playerBadges.forEach(badge => updatePlayer(badge, data.playerOnline));
@@ -93,7 +94,7 @@ import { renderChatMessage } from '/chat-message.js';
     event.preventDefault();
     const button = form.querySelector('button'); button.disabled = true;
     try {
-      const response = await fetch('/api/chat-session.php', {
+      const response = await fetch(chatSessionUrl, {
         method: 'POST', headers: {Accept: 'application/json'},
         body: new URLSearchParams({admin_action: 'reply', session_id: root.dataset.chatId, csrf_token: root.dataset.csrf, message: form.elements.message.value})
       });

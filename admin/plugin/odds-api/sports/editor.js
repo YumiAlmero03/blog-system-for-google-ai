@@ -1,4 +1,4 @@
-import {renderLayout, isDateField} from '/admin/plugin/odds-api/public/render.js';
+import {renderLayout, isDateField} from '../public/render.js';
 
 // Real sample output for The Odds API (2 NBA rows provided by user)
 const sampleOddsData = [
@@ -275,7 +275,7 @@ if (previewHost) {
   for (const file of ['index-Iycxdcl7.css', 'tailwind.min.css', 'layout.css']) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = '/admin/plugin/odds-api/public/' + file;
+    link.href = new URL('../public/' + file, import.meta.url).href;
     shadow.append(link);
   }
   previewContainer.className = 'sports-preview-theme text-white antialiased';

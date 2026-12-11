@@ -56,7 +56,7 @@ $title = 'Edit Participant — ' . $participant['name'];
 require __DIR__ . '/../../../partials/support-head.php';
 ?>
 <div style="max-width: 680px;">
-  <p><a href="/admin/plugin/odds-api/registry/teams.php<?= $cat ? '?sport=' . h($cat['slug']) : '' ?>">← Back to Participants</a> · <a href="/admin/plugin/odds-api/registry/">Sports Registry</a></p>
+  <p><a href="<?= h(app_url('/admin/plugin/odds-api/registry/teams.php')) ?><?= $cat ? '?sport=' . h($cat['slug']) : '' ?>">← Back to Participants</a> · <a href="<?= h(app_url('/admin/plugin/odds-api/registry/')) ?>">Sports Registry</a></p>
 
   <?php if ($notice): ?><p role="status" style="padding:10px 14px;background:#e9f8ef;border:1px solid #9bd5af;color:#0d6630;border-radius:6px;"><?= h($notice) ?></p><?php endif; ?>
   <?php if ($error): ?><p role="alert" style="padding:10px 14px;background:#fff1f1;border:1px solid #e5aaaa;color:var(--danger);border-radius:6px;"><?= h($error) ?></p><?php endif; ?>
@@ -87,9 +87,9 @@ require __DIR__ . '/../../../partials/support-head.php';
 
     <div style="display:flex;gap:10px;margin-top:12px;">
       <button type="submit" class="btn btn-primary">Save Participant</button>
-      <a href="/admin/plugin/odds-api/registry/teams.php<?= $cat ? '?sport=' . h($cat['slug']) : '' ?>" class="btn btn-secondary">Cancel</a>
+      <a href="<?= h(app_url('/admin/plugin/odds-api/registry/teams.php')) ?><?= $cat ? '?sport=' . h($cat['slug']) : '' ?>" class="btn btn-secondary">Cancel</a>
     </div>
   </form>
 </div>
-<script src="/admin/plugin/odds-api/registry/logo-editor.js" defer></script>
+<script src="<?= h(app_url('/admin/plugin/odds-api/registry/logo-editor.js')) ?>" defer></script>
 </main></body></html>

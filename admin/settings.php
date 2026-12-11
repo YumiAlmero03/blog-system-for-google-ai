@@ -208,8 +208,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settings | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="icon" href="/assets/favicon.svg">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="icon" type="image/webp" href="<?= h(app_url('/admin/assets-admin/favicon.webp')) ?>">
   <style>
     .admin-container {
       max-width: 980px;
@@ -343,8 +343,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <h1 style="font-size:1.6rem; color:var(--brand-dark);">Settings</h1>
             <p style="font-size:0.88rem; color:var(--text-muted);">Find and replace text across blog, games, sports, odds, and livescore databases.</p>
           </div>
-          <a href="/admin/settings/seo/" class="btn btn-secondary btn-sm">SEO Settings</a>
-          <a href="/admin/blogs.php" class="btn btn-secondary btn-sm">Back to Blogs</a>
+          <a href="<?= h(app_url('/admin/settings/seo/')) ?>" class="btn btn-secondary btn-sm">SEO Settings</a>
+          <a href="<?= h(app_url('/admin/blogs.php')) ?>" class="btn btn-secondary btn-sm">Back to Blogs</a>
         </div>
 
         <?php if ($notice !== ''): ?>
@@ -512,7 +512,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
               <label for="replace">Replace With</label>
               <textarea id="replace" name="replace" maxlength="2000"><?= h($replace) ?></textarea>
             </div>
-            <p style="font-size:0.82rem; margin-bottom:14px;"><a href="/admin/plugin/odds-api/sports/index.php">Edit sports iframe layouts and button URLs</a></p>
+            <p style="font-size:0.82rem; margin-bottom:14px;"><a href="<?= h(app_url('/admin/plugin/odds-api/sports/index.php')) ?>">Edit sports iframe layouts and button URLs</a></p>
             <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.86rem; color:var(--text-muted); margin-bottom:14px;">
               <input type="checkbox" name="confirm_replace" value="1">
               <span>I understand this will update matching content fields in the selected databases. IDs and slugs are not changed.</span>
@@ -665,7 +665,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
       }
       if (statusTextEl) statusTextEl.textContent = 'Checking repository...';
       try {
-        const res = await fetch('/admin/settings.php?action=check_repo_status' + (force ? '&force=1' : ''), {
+        const res = await fetch(<?= json_encode(app_url('/admin/settings.php?action=check_repo_status'), JSON_UNESCAPED_SLASHES) ?> + (force ? '&force=1' : ''), {
           headers: { 'Accept': 'application/json' },
           cache: 'no-store'
         });
