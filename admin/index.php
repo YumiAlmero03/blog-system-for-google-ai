@@ -5,7 +5,7 @@ require_once __DIR__ . '/includes/auth.php';
 require_auth();
 
 $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
-$path = (string) parse_url($requestUri, PHP_URL_PATH);
+$path = app_route_path((string) parse_url($requestUri, PHP_URL_PATH));
 
 // Tournament edit route: /admin/plugin/odds-api/registry/tournaments/{id}/edit/
 if (preg_match('#^/admin/(?:plugin/odds-api/registry|settings/sports)/tournaments/([0-9]+)(?:/edit)?/?$#', $path, $matches)) {
@@ -49,5 +49,5 @@ if (preg_match('#^/admin/settings/sports/?$#', $path)) {
     exit;
 }
 
-header('Location: /admin/blogs.php', true, 302);
+header('Location: ' . app_url('/admin/blogs.php'), true, 302);
 exit;

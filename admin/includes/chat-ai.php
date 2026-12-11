@@ -66,7 +66,7 @@ function chat_ai_site_links(array $messages, ?string $pagesFile = null): array
         $slug = normalize_slug($row['slug']);
         if ($slug !== '') $add($row['title'], '/blog/'.rawurlencode($slug).'/', $row['excerpt']);
     }
-    $pagesFile ??= dirname(__DIR__, 2).'/sitemap-pages.xml';
+    $pagesFile ??= site_root_path().'/sitemap-pages.xml';
     if (is_file($pagesFile) && filesize($pagesFile) <= 3000000) {
         $xml = file_get_contents($pagesFile);
         // No DTDs, entity substitution, remote sitemap recursion or page fetching.

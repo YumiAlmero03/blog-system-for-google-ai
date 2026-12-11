@@ -7,9 +7,9 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-$root = dirname(__DIR__);
-$shellPath = $root . '/index.html';
 require_once __DIR__ . '/../includes/blog-storage.php';
+$root = site_root_path();
+$shellPath = $root . '/index.html';
 $dbPath = blogs_db_path();
 
 if (!is_file($shellPath)) {

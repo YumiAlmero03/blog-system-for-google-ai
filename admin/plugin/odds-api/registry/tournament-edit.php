@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../includes/auth.php';
 require_admin();
 require_once __DIR__ . '/../includes/sports-registry.php';
+require_once __DIR__ . '/../includes/sports-api.php';
 
 $id = (int) ($_GET['id'] ?? 0);
 if ($id <= 0 && preg_match('#/tournaments/([0-9]+)#', (string) ($_SERVER['REQUEST_URI'] ?? ''), $uriMatches)) {
@@ -60,7 +61,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'enabled' => isset($_POST['enabled']) ? 1 : 0,
                 'sort_order' => (int) ($_POST['sort_order'] ?? 0),
                 'enrich_api_url' => trim((string) ($_POST['enrich_api_url'] ?? '')),
+                'bookmakers' => (string) ($_POST['bookmakers'] ?? ''),
             ]);
+            try { sports_api_ensure_active_layouts(); } catch (Throwable) {}
 
             $file = $_FILES['tournament_image'] ?? null;
             $currentImage = tournament_image_get($id);
@@ -238,6 +241,10 @@ require __DIR__ . '/../../../partials/support-head.php';
         <code><?= !empty($tournament['enrich_api_url']) ? h($tournament['enrich_api_url']) : '<em style="color:var(--text-muted);">(not configured)</em>' ?></code>
       </div>
       <div class="diag-row">
+        <span class="diag-label">Bookmakers:</span>
+        <code><?= !empty($tournament['bookmakers']) ? h($tournament['bookmakers']) : '<em style="color:var(--text-muted);">(layout / global default)</em>' ?></code>
+      </div>
+      <div class="diag-row">
         <span class="diag-label">The Odds API Source Title:</span>
         <span><?= h($tournament['source_title'] ?: $tournament['title']) ?></span>
       </div>
@@ -303,6 +310,13 @@ require __DIR__ . '/../../../partials/support-head.php';
           <input name="enrich_api_url" value="<?= h($tournament['enrich_api_url'] ?? '') ?>" placeholder="https://v2.nba.api-sports.io/teams? or https://v3.football.api-sports.io/teams?league=39&season=2024" style="width:100%;box-sizing:border-box;">
           </label>
           <small style="color:var(--text-muted);">API-Sports URL for team badges (e.g. <code>https://v2.nba.api-sports.io/teams?</code> or <code>https://v1.basketball.api-sports.io/teams</code>).</small>
+        </div>
+
+        <div>
+          <label>Bookmakers (optional)<br>
+          <input name="bookmakers" value="<?= h($tournament['bookmakers'] ?? '') ?>" maxlength="1000" placeholder="e.g. onexbet, draftkings" style="width:100%;box-sizing:border-box;">
+          </label>
+          <small style="color:var(--text-muted);">Comma-separated The Odds API bookmaker keys that work for this tournament. Used for every layout on this tournament; leave blank to fall back to the layout / global setting.</small>
         </div>
 
         <div>

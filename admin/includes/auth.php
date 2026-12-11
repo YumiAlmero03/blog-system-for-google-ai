@@ -74,7 +74,7 @@ function request_string(string $key, int $maxLength): ?string
 
 function auth_login_url(): string
 {
-    return '/admin/login.php';
+    return app_url('/admin/login.php');
 }
 
 function auth_jwt_secret(): ?string

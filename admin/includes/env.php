@@ -2,7 +2,42 @@
 declare(strict_types=1);
 
 function app_root_path(): string { return dirname(__DIR__); }
-function site_root_path(): string { return dirname(__DIR__, 2); }
+function bloggerist_root_path(): string { return dirname(__DIR__, 2); }
+
+/**
+ * Public web root where generated root files (sitemaps, llms.txt, robots.txt, IndexNow key, static routes) live.
+ * When Bloggerist is installed inside a `bloggerist/` subfolder of the website root, resolves to the parent directory
+ * outside `bloggerist/` (or an explicit PUBLIC_ROOT_DIR / SITE_ROOT_DIR override).
+ */
+function site_root_path(): string
+{
+    $configured = env_value('PUBLIC_ROOT_DIR') ?? env_value('SITE_ROOT_DIR');
+    if (is_string($configured) && trim($configured) !== '') {
+        $resolved = rtrim(trim($configured), '/\\');
+        if ($resolved !== '' && is_dir($resolved)) {
+            return @realpath($resolved) ?: $resolved;
+        }
+    }
+
+    $installRoot = bloggerist_root_path();
+    $parent = dirname($installRoot);
+    if (
+        strtolower(basename($installRoot)) === 'bloggerist'
+        && $parent !== '' && $parent !== $installRoot
+        && is_dir($parent)
+        && (
+            is_file($parent . '/index.html')
+            || is_file($parent . '/index.php')
+            || is_file($parent . '/.htaccess')
+            || is_file($parent . '/robots.txt')
+            || is_dir($parent . '/assets')
+        )
+    ) {
+        return @realpath($parent) ?: $parent;
+    }
+
+    return @realpath($installRoot) ?: $installRoot;
+}
 
 function load_env_file(string $path): void
 {
@@ -77,6 +112,32 @@ function env_value(string $name): ?string
     }
 
     return null;
+}
+
+function app_base_path(): string
+{
+    $path = trim(env_value('APP_BASE_PATH') ?? '');
+    if (preg_match('#\A/?[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*/?\z#', $path) !== 1
+        || preg_match('#(?:^|/)\.{1,2}(?:/|$)#', $path) === 1) {
+        return '';
+    }
+
+    return '/' . trim($path, '/');
+}
+
+function app_url(string $path): string
+{
+    return app_base_path() . '/' . ltrim($path, '/');
+}
+
+function app_route_path(string $path): string
+{
+    $basePath = app_base_path();
+    if ($basePath !== '' && str_starts_with($path, $basePath . '/')) {
+        return substr($path, strlen($basePath));
+    }
+
+    return $path;
 }
 
 function site_base_url(): string

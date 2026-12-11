@@ -3287,9 +3287,9 @@ $writerOptions = writer_options();
         html = html.replace(/^## (.*)$/gim, '<h2>$1</h2>');
         html = html.replace(/^# (.*)$/gim, '<h1>$1</h1>');
         html = html.replace(/^&gt; (.*)$/gim, '<blockquote>$1</blockquote>');
-        html = html.replace(/\[!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, alt, src, href, nofollow) => `<a href="${href}" target="_blank" rel="noopener noreferrer${nofollow ? ' nofollow' : ''}"><img src="${src}" alt="${alt}" draggable="true"></a>`);
+        html = html.replace(/\[!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, alt, src, href, nofollow) => `<a href="${href}" target="_blank"${nofollow ? ' rel="noopener noreferrer nofollow"' : ''}><img src="${src}" alt="${alt}" draggable="true"></a>`);
         html = html.replace(/!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)/g, '<img src="$2" alt="$1" draggable="true">');
-        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, text, href, nofollow) => `<a href="${href}" target="_blank" rel="noopener noreferrer${nofollow ? ' nofollow' : ''}">${text}</a>`);
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, text, href, nofollow) => `<a href="${href}" target="_blank"${nofollow ? ' rel="noopener noreferrer nofollow"' : ''}>${text}</a>`);
         html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
         html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -3763,11 +3763,10 @@ $writerOptions = writer_options();
         const relParts = [];
         if (/^https?:\/\//i.test(url)) {
           anchor.target = '_blank';
-          relParts.push('noopener', 'noreferrer');
         } else {
           anchor.removeAttribute('target');
         }
-        if (isNofollow) relParts.push('nofollow');
+        if (isNofollow) relParts.push('noopener', 'noreferrer', 'nofollow');
         if (relParts.length) {
           anchor.rel = Array.from(new Set(relParts)).join(' ');
         } else {
@@ -4488,7 +4487,7 @@ $writerOptions = writer_options();
         preview.setAttribute('href', validButtonUrl(b.url) ? b.url : '#');
         preview.textContent = b.label || 'Open Link';
         if (b.new_tab) preview.setAttribute('target','_blank'); else preview.removeAttribute('target');
-        preview.rel = 'noopener noreferrer' + (b.nofollow ? ' nofollow' : '');
+        if (b.nofollow) preview.rel = 'noopener noreferrer nofollow'; else preview.removeAttribute('rel');
         preview.classList.toggle('btn-secondary', b.style === 'secondary');
         preview.style.justifySelf = ({left:'start',center:'center',right:'end'})[b.align];
       }

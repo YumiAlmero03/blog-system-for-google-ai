@@ -96,6 +96,52 @@ function getImageSizeClasses(size, source, section) {
   return (source === 'sport' || section === 'title') ? 'w-12 h-12' : 'w-9 h-9';
 }
 
+function isTeamImageSource(source) {
+  return source === 'home_team' || source === 'home_team_image'
+    || source === 'away_team' || source === 'away_team_image'
+    || source === 'team' || source === 'team_image';
+}
+
+function teamInitials(name) {
+  const words = String(name || '').trim().match(/[\p{L}\p{N}]+/gu) || [];
+  if (!words.length) return '';
+  if (words.length >= 3 && /^(?:fc|sc|ac|as|cf|cd|ud|ss|us|sv|tsv|vfb|vfl|fk|sk|bk|if|ik|nk|rc|sd|ca|club|team|1|04)$/i.test(words[0])) {
+    return (words[1][0] + words[2][0]).toUpperCase();
+  }
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  return words[0].slice(0, 2).toUpperCase();
+}
+
+function createTeamPlaceholder(block, sizeClasses) {
+  const isFluid = sizeClasses === 'w-full h-auto';
+  const placeholder = element(
+    'div',
+    'api-img-placeholder ' + (isFluid ? 'api-img-placeholder-fluid' : sizeClasses)
+  );
+  const label = (block.team_name || block.alt || block.label || 'Team logo').trim();
+  placeholder.setAttribute('role', 'img');
+  placeholder.setAttribute('aria-label', label);
+  placeholder.title = label;
+
+  const initials = teamInitials(block.team_name);
+  if (initials) {
+    placeholder.append(element('span', 'api-img-placeholder-text', initials));
+  } else {
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'api-img-placeholder-icon');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svgNs, 'path');
+    path.setAttribute('d', 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z');
+    svg.append(path);
+    placeholder.append(svg);
+  }
+  return placeholder;
+}
+
 function getButtonWidthClass(width) {
   if (!width) return '';
   const w = width.trim().toLowerCase();
@@ -216,7 +262,8 @@ function renderBlockNode(block, target) {
     target.append(textNode);
   } else if (block.type === 'image') {
     const src = safeUrl(block.url);
-    if (src) {
+    const isTeam = isTeamImageSource(block.image_source);
+    if (src || isTeam) {
       const align = block.align || (block.section === 'loop' ? 'left' : 'center');
       let alignClass = 'justify-center';
       if (align === 'left') {
@@ -228,18 +275,28 @@ function renderBlockNode(block, target) {
       const wrap = element('div', 'api-block-image flex items-center ' + alignClass);
       if (block.width) applyWidth(wrap, block.width);
 
-      const img = document.createElement('img');
       const sizeClasses = getImageSizeClasses(block.image_width || block.width, block.image_source, block.section);
-      img.className = 'api-img object-contain flex-shrink-0 ' + sizeClasses;
-      const fallback = safeUrl(block.fallback_url);
-      if (fallback && fallback !== src) {
-        img.addEventListener('error', () => { img.src = fallback; }, {once: true});
+      if (src) {
+        const img = document.createElement('img');
+        img.className = 'api-img object-contain flex-shrink-0 ' + sizeClasses;
+        const fallback = safeUrl(block.fallback_url);
+        let triedFallback = false;
+        img.addEventListener('error', () => {
+          if (!triedFallback && fallback && fallback !== src) {
+            triedFallback = true;
+            img.src = fallback;
+          } else if (isTeam && img.parentNode === wrap) {
+            wrap.replaceChild(createTeamPlaceholder(block, sizeClasses), img);
+          }
+        });
+        img.src = src;
+        img.alt = block.team_name || block.alt || block.label || '';
+        img.loading = 'lazy';
+        wrap.append(img);
+      } else {
+        wrap.append(createTeamPlaceholder(block, sizeClasses));
       }
-      img.src = src;
-      img.alt = block.alt || block.label || '';
-      img.loading = 'lazy';
 
-      wrap.append(img);
       target.append(wrap);
     }
   } else {

@@ -73,7 +73,7 @@ $title='Sports Category Layouts';require __DIR__ . '/../../../partials/support-h
 <?php if(isset($_GET['reset'])):?><p role="status">Old saved layouts were deleted. <?= (int)$_GET['reset'] ?> blank feed layouts were created for active sports. They remain unpublished until you save a visual design.</p><?php endif ?>
 <?php if(isset($_GET['imported'])):?><p role="status">Selected design imported into <?=h($currentLayoutGroup ? $currentLayoutGroup['category'].' — '.ucfirst($currentLayoutGroup['type']) : 'the selected category')?> and applied to <?=(int)($_GET['feeds']??0)?> active feed(s).</p><?php endif ?>
 <h2>Design active sports</h2>
-<p>Choose an active sports category to create its shared visual design. Saving copies only the visual layout to every feed in that group; each feed keeps its own sport key, API URL, markets, bookmakers and other settings. Outrights are separate designs.</p>
+<p>Choose an active sports category to create its shared visual design. Saving copies the layout, columns per row, item limit and markets to every feed in that group, and new tournaments in the category inherit it automatically; each feed keeps its own sport key, API URL and bookmakers. Outrights are separate designs.</p>
 <form method="post" class="support-actions" data-confirm="This permanently deletes every saved iframe/layout row and replaces them with blank feeds for currently enabled active registry tournaments. Existing custom iframe embeds will stop working. This cannot be undone.">
 <?=csrf_input()?><input type="hidden" name="action" value="reset-active-layouts">
 <button type="submit" class="btn btn-danger btn-sm">Delete old layouts and rebuild active sports</button>
@@ -160,7 +160,7 @@ try {
 <script id="registered-teams-data" type="application/json"><?= json_encode($registeredTeamsMap, JSON_UNESCAPED_SLASHES) ?></script>
 <?php if($config['catalog_url']):?>
 <label>Markets<input name="markets" value="<?=h($config['markets'])?>"></label>
-<label>Bookmakers<input name="bookmakers" value="<?=h($config['bookmakers']??'')?>" placeholder="e.g. onexbet, draftkings" maxlength="1000"></label>
+<label>Bookmakers (fallback)<input name="bookmakers" value="<?=h($config['bookmakers']??'')?>" placeholder="Leave blank – set per tournament in the registry" maxlength="1000" title="Only used when the tournament has no bookmakers set."></label>
 <?php endif ?>
 <label>Status<select name="enabled"><option value="0">Off</option><option value="1" <?=$config['enabled']?'selected':''?>>On</option></select></label>
 <label>Columns per row<select name="columns_per_row" id="columns-select"><?php for($i=1;$i<=3;$i++):?><option value="<?=$i?>" <?=$i==(int)$config['columns_per_row']?'selected':''?>><?=$i?> Column<?=$i>1?'s':''?></option><?php endfor ?></select></label>

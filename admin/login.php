@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/includes/auth.php';
 
 if (auth_is_authenticated()) {
-    header('Location: /admin/blogs.php', true, 302);
+    header('Location: ' . app_url('/admin/blogs.php'), true, 302);
     exit;
 }
 
@@ -19,7 +19,7 @@ $retryMinutes = isset($_GET['retry']) && ctype_digit((string) $_GET['retry']) ? 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Login | Blog Manager</title>
   <meta name="robots" content="noindex, nofollow">
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
   <link rel="icon" href="/assets/favicon.ico">
   <style>
     .admin-login-box {
@@ -99,7 +99,7 @@ $retryMinutes = isset($_GET['retry']) && ctype_digit((string) $_GET['retry']) ? 
           <div class="auth-error"><?= h(LOGIN_FAILURE_MESSAGE) ?></div>
         <?php endif; ?>
 
-        <form action="/admin/login-handler.php" method="post" autocomplete="off">
+        <form action="<?= h(app_url('/admin/login-handler.php')) ?>" method="post" autocomplete="off">
           <?= csrf_input() ?>
           <div class="form-group">
             <label for="admin-username">Username</label>

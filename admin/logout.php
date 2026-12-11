@@ -8,5 +8,5 @@ require_post();
 require_valid_csrf();
 
 auth_destroy_session();
-header('Location: /admin/login.php', true, 302);
+header('Location: ' . auth_login_url(), true, 302);
 exit;

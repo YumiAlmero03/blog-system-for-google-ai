@@ -190,6 +190,7 @@ function sports_registry_install(PDO $pdo): void
         'last_sync_status' => "TEXT NOT NULL DEFAULT ('')",
         'last_sync_message' => "TEXT NOT NULL DEFAULT ('')",
         'enrich_api_url' => "TEXT NOT NULL DEFAULT ('')",
+        'bookmakers' => "TEXT NOT NULL DEFAULT ('')",
     ];
     foreach ($additions as $name => $definition) {
         if (in_array($name, $columns, true)) continue;
@@ -750,6 +751,27 @@ function tournament_get(int|string $idOrOddsKey): ?array
     return $row ?: null;
 }
 
+/**
+ * Normalise a comma-separated bookmaker key list (The Odds API `bookmakers` param).
+ * Lowercases, trims, de-duplicates and rejects anything that is not [a-z0-9_].
+ */
+function tournament_normalize_bookmakers(string $value): string
+{
+    if (strlen($value) > 1000) {
+        throw new InvalidArgumentException('Bookmakers list is too long (max 1000 characters).');
+    }
+    $parts = array_values(array_unique(array_filter(
+        array_map('trim', explode(',', strtolower($value))),
+        static fn(string $p): bool => $p !== ''
+    )));
+    foreach ($parts as $part) {
+        if (!preg_match('/^[a-z0-9_]+$/D', $part)) {
+            throw new InvalidArgumentException("Invalid bookmaker key '{$part}'. Use comma-separated keys with lowercase letters, numbers and underscores (e.g. onexbet, draftkings).");
+        }
+    }
+    return implode(',', $parts);
+}
+
 function tournament_save(array $data): array
 {
     $pdo = sports_registry_pdo();
@@ -790,6 +812,7 @@ function tournament_save(array $data): array
     $enabled = isset($data['enabled']) ? (!empty($data['enabled']) ? 1 : 0) : ($existing ? (int)$existing['enabled'] : 1);
     $sortOrder = isset($data['sort_order']) ? (int) $data['sort_order'] : ($existing ? (int)$existing['sort_order'] : 0);
     $enrichApiUrl = trim((string) ($data['enrich_api_url'] ?? ($existing['enrich_api_url'] ?? '')));
+    $bookmakers = tournament_normalize_bookmakers((string) ($data['bookmakers'] ?? ($existing['bookmakers'] ?? '')));
 
     $apiConfig = trim((string) ($data['api_config'] ?? ($existing['api_config'] ?? '{}')));
     if ($apiConfig === '' || json_decode($apiConfig) === null) {
@@ -806,11 +829,11 @@ function tournament_save(array $data): array
     }
 
     if ($id > 0) {
-        $stmt = $pdo->prepare('UPDATE tournaments SET sports_category_id = ?, odds_sport_key = ?, title = ?, source_title = ?, custom_title = ?, description = ?, active = ?, has_outrights = ?, enabled = ?, sort_order = ?, enrich_api_url = ?, api_config = ?, updated_at = ? WHERE id = ?');
-        $stmt->execute([$categoryId, $oddsSportKey, $title, $sourceTitle, $customTitle, $description, $active, $hasOutrights, $enabled, $sortOrder, $enrichApiUrl, $apiConfig, $now, $id]);
+        $stmt = $pdo->prepare('UPDATE tournaments SET sports_category_id = ?, odds_sport_key = ?, title = ?, source_title = ?, custom_title = ?, description = ?, active = ?, has_outrights = ?, enabled = ?, sort_order = ?, enrich_api_url = ?, bookmakers = ?, api_config = ?, updated_at = ? WHERE id = ?');
+        $stmt->execute([$categoryId, $oddsSportKey, $title, $sourceTitle, $customTitle, $description, $active, $hasOutrights, $enabled, $sortOrder, $enrichApiUrl, $bookmakers, $apiConfig, $now, $id]);
     } else {
-        $stmt = $pdo->prepare('INSERT INTO tournaments (sports_category_id, odds_sport_key, title, source_title, custom_title, description, active, has_outrights, enabled, sort_order, enrich_api_url, last_sync_at, last_sync_status, last_sync_message, api_config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, "", "", ?, ?, ?)');
-        $stmt->execute([$categoryId, $oddsSportKey, $title, $sourceTitle, $customTitle, $description, $active, $hasOutrights, $enabled, $sortOrder, $enrichApiUrl, $apiConfig, $now, $now]);
+        $stmt = $pdo->prepare('INSERT INTO tournaments (sports_category_id, odds_sport_key, title, source_title, custom_title, description, active, has_outrights, enabled, sort_order, enrich_api_url, bookmakers, last_sync_at, last_sync_status, last_sync_message, api_config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, "", "", ?, ?, ?)');
+        $stmt->execute([$categoryId, $oddsSportKey, $title, $sourceTitle, $customTitle, $description, $active, $hasOutrights, $enabled, $sortOrder, $enrichApiUrl, $bookmakers, $apiConfig, $now, $now]);
         $id = (int) $pdo->lastInsertId();
     }
 

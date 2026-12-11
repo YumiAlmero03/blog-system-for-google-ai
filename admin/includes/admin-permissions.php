@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 function auth_route_capability(): string
 {
-    $path = $_SERVER['SCRIPT_NAME'] ?? '';
+    $path = app_route_path($_SERVER['SCRIPT_NAME'] ?? '');
     if (str_starts_with($path, '/admin/games/')) $path = '/admin/plugin/games/' . substr($path, strlen('/admin/games/'));
     $routes = [
         '/admin/index.php'=>'blogs.view', '/admin/blogs.php'=>'blogs.view',
@@ -18,7 +18,7 @@ function auth_route_capability(): string
         '/admin/contacts.php'=>'contacts.view', '/admin/live-chat.php'=>'chat.view',
         '/admin/session-renew.php'=>'session.renew',
         '/api/chat-session.php'=>(($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ? 'chat.reply' : 'chat.view'),
-        '/logout.php'=>'session.logout',
+        '/logout.php'=>'session.logout', '/admin/logout.php'=>'session.logout',
     ];
     // New/unlisted admin areas are administrator-only by default.
     return $routes[$path] ?? 'admin';
@@ -53,7 +53,7 @@ function auth_rate_limit(): void
     if ($checked) return;
     $checked = true;
     require_once __DIR__ . '/api-rate-limit.php';
-    $path = $_SERVER['SCRIPT_NAME'] ?? '';
+    $path = app_route_path($_SERVER['SCRIPT_NAME'] ?? '');
     $write = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
     $readPosts = ['/admin/blog-list.php','/admin/blog-edit.php','/admin/blog-category-list.php','/admin/blog-tag-list.php'];
     $group = $write && !in_array($path,$readPosts,true) ? 'write' : 'read';

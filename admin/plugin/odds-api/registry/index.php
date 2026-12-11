@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../includes/auth.php';
 require_admin();
 require_once __DIR__ . '/../includes/sports-registry.php';
+require_once __DIR__ . '/../includes/sports-api.php';
 
 $error = '';
 $notice = '';
@@ -28,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             csrf_rotate();
         } elseif ($action === 'sync_odds_sports') {
             $syncStats = sports_registry_sync_odds_sports();
+            try { sports_api_ensure_active_layouts(); } catch (Throwable) {}
             $notice = sprintf(
                 'Synced sports from The Odds API: %d categories created, %d updated; %d tournaments created, %d updated, %d disabled because they are absent from /v4/sports/.',
                 $syncStats['categories_created'],
@@ -82,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'slug' => $cat['slug'],
                     'enabled' => empty($cat['enabled']) ? 1 : 0,
                 ]);
+                try { sports_api_ensure_active_layouts(); } catch (Throwable) {}
                 $notice = 'Category status updated.';
                 csrf_rotate();
             }

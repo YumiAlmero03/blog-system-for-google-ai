@@ -52,7 +52,9 @@ function generate_game_sitemaps(string $dbPath, string $output): array
     if ((!$mysql && !is_file($dbPath)) || !is_dir($output)) {
         throw new RuntimeException('Database or output directory does not exist.');
     }
-    $lockPath = realpath($output) === site_root_path() ? app_root_path() . '/.game-sitemaps.lock' : $output . '/.game-sitemaps.lock';
+    $realOutput = @realpath($output) ?: rtrim($output, '/\\');
+    $realSiteRoot = @realpath(site_root_path()) ?: site_root_path();
+    $lockPath = $realOutput === $realSiteRoot ? app_root_path() . '/.game-sitemaps.lock' : $output . '/.game-sitemaps.lock';
     // A root-run updater may own this existing file. flock() needs a readable
     // handle, not write access to the lock file; keep using the same inode.
     $lockExists = is_file($lockPath);
@@ -121,10 +123,15 @@ function generate_game_sitemaps(string $dbPath, string $output): array
             $index = game_sitemap_document('sitemapindex');
             $defaults[] = 'sitemap-pages.xml';
         }
-        foreach (['sitemap.xml', 'sitemap-blog.php'] as $name) {
-            if (is_file($output . '/' . $name)) {
+        foreach (['sitemap.xml', 'sitemap-pages.xml'] as $name) {
+            if (is_file($output . '/' . $name) && !in_array($name, $defaults, true)) {
                 $defaults[] = $name;
             }
+        }
+        if (is_file($output . '/sitemap-blog.xml')) {
+            $defaults[] = 'sitemap-blog.xml';
+        } elseif (is_file($output . '/sitemap-blog.php')) {
+            $defaults[] = 'sitemap-blog.php';
         }
         $existing = [];
         foreach (iterator_to_array($index->getElementsByTagNameNS(GAME_SITEMAP_NS, 'sitemap')) as $entry) {
@@ -213,7 +220,7 @@ if ((realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__ || (defined('GAMES
     }
     try {
         blogs_pdo(); // Apply schema defaults before opening the read-only sitemap snapshot.
-        $result = generate_game_sitemaps(games_db_path(), site_root_path());
+        $result = generate_game_sitemaps(games_db_path(), env_value('GAME_SITEMAP_OUTPUT_DIR') ?: site_root_path());
         printf("Eligible games: %s\nPH-restricted excluded: %s\nSitemaps generated: %d\nURLs written: %s\nSitemap index updated.\nrobots.txt verified.\n",
             number_format($result['eligible']), number_format($result['excluded']), $result['chunks'], number_format($result['eligible']));
     } catch (Throwable $error) {

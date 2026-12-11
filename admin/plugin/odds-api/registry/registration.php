@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../../includes/auth.php';
 require_admin();
 require_once __DIR__ . '/../includes/sports-registry.php';
+require_once __DIR__ . '/../includes/sports-api.php';
 
 $slug = trim((string) ($_GET['sport'] ?? ''));
 $id = (int) ($_GET['id'] ?? 0);
@@ -76,6 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'has_outrights' => isset($_POST['has_outrights']) ? 1 : 0,
                 'enabled' => isset($_POST['enabled']) ? 1 : 0,
             ]);
+            try { sports_api_ensure_active_layouts(); } catch (Throwable) {}
             $notice = 'Tournament added successfully.';
             csrf_rotate();
         } elseif ($action === 'delete_tournament') {
@@ -97,6 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'has_outrights' => $t['has_outrights'],
                     'enabled' => empty($t['enabled']) ? 1 : 0,
                 ]);
+                try { sports_api_ensure_active_layouts(); } catch (Throwable) {}
                 $notice = 'Tournament status updated.';
                 csrf_rotate();
             }

@@ -133,6 +133,40 @@
   object-fit: contain;
 }
 
+.api-img-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  flex-shrink: 0;
+  user-select: none;
+  background: var(--surface-accent, rgba(16, 185, 129, 0.14));
+  border: 1px solid var(--surface-card-border, rgba(16, 185, 129, 0.35));
+  color: var(--primary-emerald-light, #a7f3d0);
+  font-weight: 700;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  line-height: 1;
+}
+
+.api-img-placeholder-fluid {
+  width: 100%;
+  max-width: 44px;
+  min-width: 32px;
+  aspect-ratio: 1 / 1;
+}
+
+.api-img-placeholder-icon {
+  width: 56%;
+  height: 56%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
 .status-message {
   color: #94a3b8;
   font-size: 0.95rem;
@@ -299,6 +333,12 @@
   color: var(--jade-green-dark);
   border-color: var(--jade-green);
   box-shadow: 0 0 15px #5c763e59;
+}
+
+:where([data-theme="jade"]) .api-img-placeholder {
+  background: var(--jade-tint, #edf3e6);
+  border-color: var(--surface-card-border, #dfe5d9);
+  color: var(--jade-green-dark, #4a6230);
 }
 
 :where([data-theme="jade"]) .status-error {

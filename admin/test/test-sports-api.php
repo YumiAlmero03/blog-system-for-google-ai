@@ -265,5 +265,49 @@ try{
     $clearedSportKeys=[];
     foreach($clearedTree['categories'] as $category)foreach($category['tournaments'] as $tournament)$clearedSportKeys[]=$tournament['odds_sport_key'];
     check($clearedTree['total_layouts']>0&&in_array('basketball_new_active',$clearedSportKeys,true),'Imported category designs publish layouts without hiding approved tournaments');
+    // Shared category design syncs columns, item_limit and markets on save, and new tournaments inherit it automatically.
+    $bballEditorId=$basketballTournamentGroup['editor_id'];
+    $bballEditor=sports_api_get($bballEditorId);
+    $syncedDesign=sports_api_validate_layout([field('synced-title','$.sport_title','title'),field('synced-home','$.home_team','data')]);
+    sports_api_save([
+        'id'=>$bballEditorId,
+        'name'=>$bballEditor['title'],
+        'sport'=>$bballEditor['sport'],
+        'api_url'=>$bballEditor['api_url'],
+        'root_path'=>$bballEditor['root_path'],
+        'enabled'=>'1',
+        'columns_per_row'=>3,
+        'item_limit'=>4,
+        'markets'=>'h2h,spreads,totals',
+        'bookmakers'=>'editor_only_bm',
+        'layout_config'=>$syncedDesign,
+    ]);
+    foreach($basketballTournamentGroup['ids'] as $feedId){
+        $feed=sports_api_get($feedId);
+        check($feed['layout_config']===$syncedDesign && $feed['columns_per_row']===3 && $feed['item_limit']===4 && $feed['markets']==='h2h,spreads,totals','Category save syncs layout, columns, item_limit and markets to feed '.$feedId);
+        if($feedId!==$bballEditorId) check($feed['bookmakers']==='','Category save preserves per-feed bookmakers on feed '.$feedId);
+    }
+    $bballOutrightGroup=array_values(array_filter(sports_api_layout_groups(),static fn(array $group):bool=>$group['category']==='Basketball'&&$group['type']==='outrights'))[0]??null;
+    if($bballOutrightGroup!==null){
+        foreach($bballOutrightGroup['ids'] as $oId){
+            check(sports_api_get($oId)['markets']==='outrights','Category tournament save leaves outrights markets unchanged');
+        }
+    }
+    tournament_save(['sports_category_id'=>$on['id'],'title'=>'Future Basketball Cup','odds_sport_key'=>'basketball_future_cup','enabled'=>1,'active'=>1]);
+    check(sports_api_ensure_active_layouts()===1,'Future active tournament gets a feed automatically');
+    $futureId=(int)sports_api_pdo()->query("SELECT id FROM iframes WHERE sport='basketball_future_cup'")->fetchColumn();
+    $futureFeed=sports_api_get($futureId);
+    check($futureFeed['layout_config']===$syncedDesign && $futureFeed['columns_per_row']===3 && $futureFeed['item_limit']===4 && $futureFeed['markets']==='h2h,spreads,totals','Future tournament inherits its category layout, columns, item_limit and markets automatically');
+    // Layout groups prefer an enabled feed as editor_id over a disabled lower-id feed.
+    sports_api_pdo()->prepare('UPDATE iframes SET enabled=0 WHERE id=?')->execute([$bballEditorId]);
+    $bballGroupAfterDisable=array_values(array_filter(sports_api_layout_groups(),static fn(array $group):bool=>$group['category']==='Basketball'&&$group['type']==='tournaments'))[0]??null;
+    check($bballGroupAfterDisable!==null && $bballGroupAfterDisable['editor_id']!==$bballEditorId && sports_api_get($bballGroupAfterDisable['editor_id'])['enabled']===true,'Category editor_id prefers an enabled feed over a disabled lower-id feed');
+    sports_api_pdo()->prepare('UPDATE iframes SET enabled=1 WHERE id=?')->execute([$bballEditorId]);
+    // Importing a same-type design applies columns, item_limit and markets too.
+    $sameTypeExport=['format'=>'sports-layouts','version'=>1,'layouts'=>[
+        ['title'=>'Exported Soccer','sport'=>'soccer_epl','markets'=>'h2h,spreads','columns_per_row'=>2,'item_limit'=>5,'api_url'=>'https://example.com/ignored','layout_config'=>$firstSavedDesign],
+    ]];
+    sports_api_import_category_layout(json_encode($sameTypeExport,JSON_THROW_ON_ERROR),0,$basketballTournamentGroup['key']);
+    check(sports_api_get($futureId)['columns_per_row']===2 && sports_api_get($futureId)['item_limit']===5 && sports_api_get($futureId)['markets']==='h2h,spreads','Same-type design import copies columns, item_limit and markets');
     echo "PASS: $count sports API checks\n";
 }finally{foreach(glob($dir.'/*') as $file)if(is_file($file))unlink($file);rmdir($dir);}

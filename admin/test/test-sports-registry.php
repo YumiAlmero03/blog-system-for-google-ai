@@ -488,6 +488,25 @@ try {
         '27. Tournament page contains participants list, viewable image preview, image editor modal, and Enrich API URL'
     );
 
+    // 28. Per-tournament bookmakers: normalised, validated, persisted, preserved, and used by the feed URL
+    $bmSaved = tournament_save(['id' => (int) $nba['id'], 'bookmakers' => ' OneXBet, draftkings ,onexbet ']);
+    check($bmSaved['bookmakers'] === 'onexbet,draftkings', '28a. Tournament bookmakers are trimmed, lowercased and de-duplicated');
+    $bmKept = tournament_save(['id' => (int) $nba['id'], 'title' => $bmSaved['title']]);
+    check($bmKept['bookmakers'] === 'onexbet,draftkings', '28b. Saving other fields preserves bookmakers');
+    $bmRejected = false;
+    try { tournament_save(['id' => (int) $nba['id'], 'bookmakers' => 'bad&apiKey=x']); } catch (InvalidArgumentException) { $bmRejected = true; }
+    check($bmRejected, '28c. Invalid bookmaker keys are rejected');
+    $feedTemplate = 'https://example.test/v4/sports/{sport}/odds/?regions={regions}&bookmakers={bookmakers}';
+    $feedUrl = sports_api_url(['bookmakers' => 'layoutbook', 'markets' => 'h2h'], $feedTemplate, (string) $nba['odds_sport_key']);
+    check(str_contains($feedUrl, 'bookmakers=onexbet%2Cdraftkings'), '28d. Feed URL uses the tournament bookmakers over the layout value');
+    tournament_save(['id' => (int) $nba['id'], 'bookmakers' => '']);
+    $feedUrl = sports_api_url(['bookmakers' => 'layoutbook', 'markets' => 'h2h'], $feedTemplate, (string) $nba['odds_sport_key']);
+    check(str_contains($feedUrl, 'bookmakers=layoutbook'), '28e. Blank tournament bookmakers fall back to the layout value');
+    $feedUrl = sports_api_url(['markets' => 'h2h'], $feedTemplate, (string) $nba['odds_sport_key']);
+    check(!str_contains($feedUrl, 'bookmakers='), '28f. No bookmakers anywhere omits the parameter');
+    $tournHtml = file_get_contents(__DIR__ . '/../plugin/odds-api/registry/tournament-edit.php');
+    check(str_contains($tournHtml, 'name="bookmakers"') && str_contains($tournHtml, "'bookmakers' =>"), '28g. Tournament page exposes and saves the Bookmakers field');
+
     echo "\n=======================================================================\n";
     echo "SUCCESS: ALL {$count} TOURNAMENT, REGISTRY & IMAGE EDITOR CHECKS PASSED!\n";
     echo "=======================================================================\n";

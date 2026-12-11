@@ -1,12 +1,12 @@
 (() => {
   'use strict';
-  window.runBlogImport = async function ({ file, getCsrf, updateCsrf, parseJsonResponse, onProgress }) {
+  window.runBlogImport = async function ({ file, getCsrf, updateCsrf, parseJsonResponse, onProgress, endpoint = '/admin/blog-import.php' }) {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const request = async (data, retryable) => {
       for (let attempt = 0; ; attempt++) {
         data.set('csrf_token', getCsrf());
         try {
-          const response = await fetch('/admin/blog-import.php', {
+          const response = await fetch(endpoint, {
             method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'fetch' }, body: data,
           });
           if (retryable && (response.status === 429 || response.status >= 500) && attempt < 3) {

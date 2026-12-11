@@ -713,6 +713,8 @@ function blogs_publish_due_scheduled(PDO $pdo, ?int $now = null): int
         if (!$pdo->inTransaction()) {
             require_once __DIR__ . '/indexing-queue.php';
             indexing_content_changed($pdo, 'blog');
+            require_once __DIR__ . '/blog-sitemap.php';
+            blog_sitemap_auto_refresh($pdo);
         }
     }
 
@@ -1499,6 +1501,8 @@ function blogs_upsert_with_pdo(PDO $pdo, array $blog): array
     blog_taxonomy_assign_tags($pdo, $blog);
     require_once __DIR__ . '/indexing-queue.php';
     indexing_content_changed($pdo, 'blog');
+    require_once __DIR__ . '/blog-sitemap.php';
+    blog_sitemap_auto_refresh($pdo);
     return $blog;
 }
 
@@ -1649,6 +1653,8 @@ function blogs_delete(string $id): bool
     if ($deleted) {
         blog_clear_api_cache();
         indexing_content_changed(blogs_pdo(), 'blog');
+        require_once __DIR__ . '/blog-sitemap.php';
+        blog_sitemap_auto_refresh(blogs_pdo());
     }
 
     return $deleted;

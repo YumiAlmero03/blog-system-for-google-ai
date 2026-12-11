@@ -12,7 +12,7 @@
     }
     box.replaceChildren(document.createTextNode(text + ' '));
     if (expired) {
-      const link = document.createElement('a'); link.href = '/admin/login.php'; link.target = '_blank'; link.rel = 'noopener';
+      const link = document.createElement('a'); link.href = config.dataset.loginUrl || '/admin/login.php'; link.target = '_blank'; link.rel = 'noopener';
       link.textContent = 'Sign in in a new tab'; box.append(link);
     }
   }
@@ -24,7 +24,7 @@
     // Pages that rotate CSRF after an operation keep their form token current.
     const csrf = document.querySelector('input[name="csrf_token"]')?.value || config.dataset.csrf;
     try {
-      const response = await fetch('/admin/session-renew.php', {
+      const response = await fetch(config.dataset.renewUrl || '/admin/session-renew.php', {
         method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin',
         body: new URLSearchParams({ csrf_token: csrf, idle_seconds: String(Math.floor(idle / 1000)) }),
         signal: AbortSignal.timeout(10000),

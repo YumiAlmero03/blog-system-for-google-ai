@@ -6,7 +6,7 @@ const GAME_IMAGE_MAX_BYTES = 8388608;
 
 function game_image_directory(): string
 {
-    return env_value('GAME_IMAGE_UPLOAD_DIR') ?: site_root_path() . '/uploads/games';
+    return env_value('GAME_IMAGE_UPLOAD_DIR') ?: bloggerist_root_path() . '/uploads/games';
 }
 
 function game_image_valid(string $path): ?string

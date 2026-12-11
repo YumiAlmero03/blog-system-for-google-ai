@@ -15,14 +15,14 @@ $failed = static function () use ($username, $ip): void {
     if (is_string($username)) {
         login_record_failure($username, $ip);
     }
-    header('Location: /admin/login.php?error=1', true, 302);
+    header('Location: ' . auth_login_url() . '?error=1', true, 302);
     exit;
 };
 
 $locked = static function () use ($username, $ip): void {
     $retryAfter = is_string($username) ? login_retry_after_seconds($username, $ip) : LOGIN_RATE_LIMIT_WINDOW;
     $minutes = max(1, (int) ceil($retryAfter / 60));
-    header('Location: /admin/login.php?locked=1&retry=' . $minutes, true, 302);
+    header('Location: ' . auth_login_url() . '?locked=1&retry=' . $minutes, true, 302);
     exit;
 };
 
@@ -89,5 +89,5 @@ try {
     $failed();
 }
 login_clear_failures($username, $ip);
-header('Location: /admin/blogs.php', true, 302);
+header('Location: ' . app_url('/admin/blogs.php'), true, 302);
 exit;

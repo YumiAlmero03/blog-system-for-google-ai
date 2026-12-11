@@ -14,9 +14,9 @@ $blogCategoryOptions = blog_categories_all();
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Blogs | Admin</title>
-  <link rel="preload" href="/admin/style.css" as="style"><link rel="stylesheet" href="/admin/style.css">
-  <link rel="stylesheet" href="/admin/tag-multiselect.css">
-  <script src="/admin/tag-multiselect.js"></script>
+  <link rel="preload" href="<?= h(app_url('/admin/style.css')) ?>" as="style"><link rel="stylesheet" href="<?= h(app_url('/admin/style.css')) ?>">
+  <link rel="stylesheet" href="<?= h(app_url('/admin/tag-multiselect.css')) ?>">
+  <script src="<?= h(app_url('/admin/tag-multiselect.js')) ?>"></script>
   <link rel="icon" href="/assets/favicon.svg">
   <style>
     .admin-container {
@@ -229,7 +229,7 @@ $blogCategoryOptions = blog_categories_all();
       }
     }
   </style>
-  <script src="/admin/blog-import.js"></script>
+  <script src="<?= h(app_url('/admin/blog-import.js')) ?>"></script>
 </head>
 <body>
   <div class="page-shell">
@@ -242,14 +242,14 @@ $blogCategoryOptions = blog_categories_all();
             <h1 style="font-size:1.6rem; color:var(--brand-dark);">Blogs</h1>
             <p style="font-size:0.88rem; color:var(--text-muted);">Review published posts, open posts for editing, or delete old entries.</p>
           </div>
-          <a href="/admin/blog-publish.php" class="btn btn-primary btn-sm">New Blog Post</a>
+          <a href="<?= h(app_url('/admin/blog-publish.php')) ?>" class="btn btn-primary btn-sm">New Blog Post</a>
         </div>
 
         <input type="hidden" id="csrf-token" value="<?= h(csrf_token()) ?>">
         <input type="file" id="blog-import-file" accept=".zip,.xml,application/zip,application/xml,text/xml" hidden>
         <div id="notice" class="notice" role="status"></div>
         <div class="admin-actions" style="justify-content:flex-start; margin-bottom:12px;">
-          <a href="/admin/blog-export.php" class="btn btn-secondary btn-sm">Download Blogs</a>
+          <a href="<?= h(app_url('/admin/blog-export.php')) ?>" class="btn btn-secondary btn-sm">Download Blogs</a>
           <button type="button" id="blog-import-btn" class="btn btn-secondary btn-sm">Import Blogs</button>
         </div>
         <div class="blog-list-tools">
@@ -325,8 +325,9 @@ $blogCategoryOptions = blog_categories_all();
       const defaultCategory = <?= json_encode(blog_default_category(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
       const categoryOptions = <?= json_encode($blogCategoryOptions, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
       const tagOptions = <?= json_encode(blog_tags_all(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-      const yoastModuleUrl = '/admin/assets-admin/vendor/yoastseo/yoastseo.bundle.js?v=3.6.0';
-      const yoastResearcherUrl = '/admin/assets-admin/vendor/yoastseo/researcher.bundle.js?v=3.6.0';
+      const adminBaseUrl = <?= json_encode(app_url('/admin/'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) ?>;
+      const yoastModuleUrl = adminBaseUrl + 'assets-admin/vendor/yoastseo/yoastseo.bundle.js?v=3.6.0';
+      const yoastResearcherUrl = adminBaseUrl + 'assets-admin/vendor/yoastseo/researcher.bundle.js?v=3.6.0';
 
       function showNotice(message, type) {
         notice.textContent = message;
@@ -683,7 +684,7 @@ $blogCategoryOptions = blog_categories_all();
         data.append('status', statusFilter ? statusFilter.value : '');
         data.append('order_by', sortFilter ? sortFilter.value : 'publish_date');
 
-        const response = await fetch('/admin/blog-list.php', {
+        const response = await fetch(adminBaseUrl + 'blog-list.php', {
           method: 'POST',
           headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
           body: data
@@ -754,7 +755,7 @@ $blogCategoryOptions = blog_categories_all();
                 <div class="admin-actions">
                   ${isPublic ? `<a href="<?= h(rtrim(trim((string) (env_value('FRONTEND_URL') ?? '')), '/')) ?>/blog/${encodeURIComponent(slug)}/" target="_blank" class="btn btn-primary btn-sm" style="text-decoration:none;">View</a>` : `<span class="btn btn-secondary btn-sm" style="opacity:0.55; cursor:not-allowed;">${status === 'scheduled' ? 'Scheduled' : 'Draft'}</span>`}
                   <button type="button" class="btn btn-secondary btn-sm" data-quick-edit="${escapeHtml(id)}">Quick Edit</button>
-                  <a href="/admin/blog-publish.php?id=${encodeURIComponent(id)}" class="btn btn-secondary btn-sm" style="text-decoration:none;">Edit</a>
+                  <a href="${escapeHtml(adminBaseUrl)}blog-publish.php?id=${encodeURIComponent(id)}" class="btn btn-secondary btn-sm" style="text-decoration:none;">Edit</a>
                   <button type="button" class="btn btn-secondary btn-sm" data-delete="${escapeHtml(id)}" style="color:var(--danger); border-color:var(--danger);">Delete</button>
                 </div>
               </td>
@@ -842,6 +843,7 @@ $blogCategoryOptions = blog_categories_all();
         try {
           const result = await window.runBlogImport({
             file, getCsrf: () => csrfToken, updateCsrf, parseJsonResponse,
+            endpoint: adminBaseUrl + 'blog-import.php',
             onProgress: (message) => showNotice(message, 'ok'),
           });
           const counts = result.counts || {};
@@ -888,7 +890,7 @@ $blogCategoryOptions = blog_categories_all();
         const data = new FormData();
         data.append('csrf_token', csrfToken);
         data.append('id', deleteButton.dataset.delete);
-        const response = await fetch('/admin/blog-delete.php', {
+        const response = await fetch(adminBaseUrl + 'blog-delete.php', {
           method: 'POST',
           headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
           body: data
@@ -968,7 +970,7 @@ $blogCategoryOptions = blog_categories_all();
         data.set('scheduled_at', status === 'scheduled' ? (scheduledAt || publishedAt) : '');
 
         try {
-          const response = await fetch('/admin/blog-save.php', {
+          const response = await fetch(adminBaseUrl + 'blog-save.php', {
             method: 'POST',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
             body: data

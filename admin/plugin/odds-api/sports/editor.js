@@ -614,6 +614,7 @@ function projectNode(node, record) {
   if (node.type === 'image') {
     const sourceMode = node.image_source || 'custom';
     let imgUrl = '';
+    let teamName = '';
 
     const currentSportVal = document.querySelector('#sport-select')?.value || record.sport_key || '';
 
@@ -626,18 +627,21 @@ function projectNode(node, record) {
       }
     } else if (sourceMode === 'home_team' || sourceMode === 'home_team_image') {
       const homeName = record.home_team || (record.home && record.home.name) || '';
+      teamName = String(homeName).trim();
       if (homeName) {
         const slug = homeName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         imgUrl = registeredTeamsMap[slug] || registeredTeamsMap[homeName.toLowerCase()] || '';
       }
     } else if (sourceMode === 'away_team' || sourceMode === 'away_team_image') {
       const awayName = record.away_team || (record.away && record.away.name) || '';
+      teamName = String(awayName).trim();
       if (awayName) {
         const slug = awayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         imgUrl = registeredTeamsMap[slug] || registeredTeamsMap[awayName.toLowerCase()] || '';
       }
     } else if (sourceMode === 'team' || sourceMode === 'team_image') {
       const teamIdent = raw || (node.path ? resolvePath(record, node.path) : '') || record.name || '';
+      teamName = String(teamIdent).trim();
       if (teamIdent) {
         const slug = String(teamIdent).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         imgUrl = registeredTeamsMap[slug] || registeredTeamsMap[String(teamIdent).toLowerCase()] || '';
@@ -653,6 +657,7 @@ function projectNode(node, record) {
       url: imgUrl || defaultImage,
       fallback_url: defaultImage,
       alt: node.alt || node.label || '',
+      team_name: teamName,
       width: node.width || '',
       image_width: node.image_width || (node.width && !['100%', '50%', '33.3%', '25%'].includes(node.width) ? node.width : (sourceMode === 'team' || sourceMode === 'team_image' ? '36px' : '48px')),
       height: node.height || '',

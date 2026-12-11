@@ -110,7 +110,7 @@ function seo_v2_pages(int $maxPages, bool $includeGames): array
 
 function seo_v2_local_file(string $path): ?string
 {
-    $root = dirname(__DIR__);
+    $root = site_root_path();
     $path = trim(parse_url($path, PHP_URL_PATH) ?: '/', '/');
     $candidates = $path === ''
         ? [$root . '/index.html', $root . '/index.php']
@@ -146,7 +146,7 @@ function seo_v2_link_status(string $urlPath): array
         return $cache[$path];
     }
 
-    $root = dirname(__DIR__);
+    $root = site_root_path();
     $trimmed = trim($path, '/');
     $withoutSlash = '/' . trim($path, '/');
 

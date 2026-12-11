@@ -88,8 +88,9 @@ function indexing_google_events(PDO $pdo): void
         if ($event['removed']) {
             $pdo->prepare('UPDATE index_checks SET in_sitemap=0,queued=0 WHERE url=?')->execute([$event['url']]);
         } else {
+            $blogSitemapPath = is_file(site_root_path() . '/sitemap-blog.xml') ? '/sitemap-blog.xml' : '/sitemap-blog.php';
             $pdo->prepare('INSERT INTO index_checks(url,sitemap_url,content_type,queued,created_at,updated_at) VALUES(?,?,?,1,?,?) ON CONFLICT(url) DO UPDATE SET queued=1,in_sitemap=1,next_check_at=0,updated_at=excluded.updated_at')
-                ->execute([$event['url'],public_url($event['kind']==='blog'?'/sitemap-blog.php':'/sitemap-index.xml'),$event['kind'],time(),time()]);
+                ->execute([$event['url'],public_url($event['kind']==='blog'?$blogSitemapPath:'/sitemap-index.xml'),$event['kind'],time(),time()]);
         }
         $pdo->prepare('DELETE FROM indexing_google_events WHERE url=? AND version=?')->execute([$event['url'],$event['version']]);
     }

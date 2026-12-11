@@ -24,7 +24,7 @@ function provider_image_from_payload(int $apiId, array $provider, ?callable $dow
 
 function provider_image_directory(): string
 {
-    return env_value('PROVIDER_IMAGE_UPLOAD_DIR') ?: site_root_path() . '/uploads/providers';
+    return env_value('PROVIDER_IMAGE_UPLOAD_DIR') ?: bloggerist_root_path() . '/uploads/providers';
 }
 
 function provider_image_local_valid(string $url): bool

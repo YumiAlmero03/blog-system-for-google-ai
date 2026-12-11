@@ -75,8 +75,22 @@ const timer=setInterval(async ()=>{
     && Math.abs(fields[0].getBoundingClientRect().width-fields[0].parentElement.getBoundingClientRect().width)<1;
   fixture.style.width='320px';
   const mobile=getComputedStyle(grid).gridTemplateColumns.split(' ').length===1;
-  const passed=desktop&&widths&&borders&&mobile&&stacked;
-  document.querySelector('#test-result').textContent=passed?JSON.stringify({images,colors,geometry}):'FAIL: layout '+JSON.stringify({desktop,widths,borders,mobile,stacked});
+  // Team logos with no image (or failed image without default fallback) render a visible placeholder.
+  const phHost=document.createElement('div');
+  phHost.style.width='600px';document.body.append(phHost);
+  renderLayout(phHost,{columns:1,records:[{blocks:[
+    {type:'image',image_source:'home_team',url:'',fallback_url:'',team_name:'Boston Celtics',image_width:'100%',width:'equal',section:'loop'},
+    {type:'image',image_source:'away_team',url:'',fallback_url:'',team_name:'',image_width:'36px',section:'loop'},
+    {type:'image',image_source:'team',url:'/uploads/sports/does-not-exist.png',fallback_url:'',team_name:'Arsenal',image_width:'36px',section:'loop'},
+  ]}]});
+  await new Promise(r=>setTimeout(r,200));
+  const phs=[...phHost.querySelectorAll('.api-img-placeholder')];
+  const phOk=phs.length===3
+    && phs[0].textContent==='BC' && phs[0].clientWidth>=32 && phs[0].clientWidth<=44 && Math.abs(phs[0].clientWidth-phs[0].clientHeight)<=1
+    && !!phs[1].querySelector('svg.api-img-placeholder-icon') && phs[1].clientWidth>0 && phs[1].clientHeight>0
+    && phs[2].textContent==='AR' && phs[2].clientWidth>0 && phs[2].clientHeight>0;
+  const passed=desktop&&widths&&borders&&mobile&&stacked&&phOk;
+  document.querySelector('#test-result').textContent=passed?JSON.stringify({images,colors,geometry}):'FAIL: layout '+JSON.stringify({desktop,widths,borders,mobile,stacked,phOk,phCount:phs.length,phTexts:phs.map(n=>n.textContent)});
  } else if(++tries>50) { clearInterval(timer);document.querySelector('#test-result').textContent='FAIL: expected four images; got '+imgs.length; }
 },100);
 `);

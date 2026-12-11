@@ -24,13 +24,13 @@ function blog_render_inline_markdown(string $text): string
     return $token;
   };
   $text = preg_replace_callback('/\[!\[([^\]]*)\]\((' . $url . ')\)\]\((' . $url . ')\)(\{nofollow\})?/i', static function (array $matches) use ($image, $store): string {
-    $rel = 'noopener noreferrer' . (!empty($matches[4]) ? ' nofollow' : '');
-    return $store('<a href="' . $matches[3] . '" target="_blank" rel="' . $rel . '">' . $image($matches[2], $matches[1]) . '</a>');
+    $rel = !empty($matches[4]) ? ' rel="noopener noreferrer nofollow"' : '';
+    return $store('<a href="' . $matches[3] . '" target="_blank"' . $rel . '>' . $image($matches[2], $matches[1]) . '</a>');
   }, $text) ?? $text;
   $text = preg_replace_callback('/!\[([^\]]*)\]\((' . $url . ')\)/i', static fn(array $matches): string => $store($image($matches[2], $matches[1])), $text) ?? $text;
   $text = preg_replace_callback('/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/', static function (array $matches): string {
-    $rel = 'noopener noreferrer' . (!empty($matches[3]) ? ' nofollow' : '');
-    return '<a href="' . $matches[2] . '" target="_blank" rel="' . $rel . '">' . $matches[1] . '</a>';
+    $rel = !empty($matches[3]) ? ' rel="noopener noreferrer nofollow"' : '';
+    return '<a href="' . $matches[2] . '" target="_blank"' . $rel . '>' . $matches[1] . '</a>';
   }, $text) ?? $text;
   $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text) ?? $text;
   $text = preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text) ?? $text;
@@ -194,10 +194,10 @@ function blog_render_button_block(string $content): string
 {
   $button = blog_button_options($content);
   $url = str_starts_with($button['url'], '/') ? public_url($button['url']) : $button['url'];
-  $rel = 'noopener noreferrer' . ($button['nofollow'] ? ' nofollow' : '');
+  $rel = $button['nofollow'] ? ' rel="noopener noreferrer nofollow"' : '';
   $class = 'blog-button-link' . ($button['style'] === 'secondary' ? ' blog-slot-demo-real' : '');
   return '<p class="blog-button-block" style="text-align:' . $button['align'] . '"><a class="' . $class . '" href="' . blog_h($url) . '"'
-    . ($button['new_tab'] ? ' target="_blank"' : '') . ' rel="' . $rel . '">' . blog_h($button['label']) . '</a></p>';
+    . ($button['new_tab'] ? ' target="_blank"' : '') . $rel . '>' . blog_h($button['label']) . '</a></p>';
 }
 
 function blog_slot_demo_fallback_game(?string $slug, int $gameId = 0): ?array

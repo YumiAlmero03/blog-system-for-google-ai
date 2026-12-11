@@ -189,9 +189,17 @@ def restore_runtime_ownership(root, db, owner):
                 p = Path(dirpath) / fname
                 if not p.is_symlink():
                     os.chown(p, uid, gid)
-    for sitemap in root.glob('sitemap*.xml'):
-        if sitemap.is_file() and not sitemap.is_symlink():
-            os.chown(sitemap, uid, gid)
+    public_roots = [root]
+    if root.name.lower() == 'bloggerist' and (root.parent / 'index.html').is_file():
+        public_roots.append(root.parent)
+    for pub in public_roots:
+        for sitemap in pub.glob('sitemap*.xml'):
+            if sitemap.is_file() and not sitemap.is_symlink():
+                os.chown(sitemap, uid, gid)
+        for root_file in ('llms.txt', 'robots.txt'):
+            candidate = pub / root_file
+            if candidate.is_file() and not candidate.is_symlink():
+                os.chown(candidate, uid, gid)
 
 
 def install(args):

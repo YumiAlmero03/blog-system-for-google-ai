@@ -46,5 +46,12 @@ try {
         [$status]=button_handler(['path'=>'/admin/blog-save.php','role'=>'editor','post'=>$post]); button_check($status===422,'Reject unsafe URL');
     }
     button_check(str_contains(blog_render_button_block("text: Alias\nurl: https://example.org/\nalign: right\nnew_tab: true"),'Alias'),'Text alias compatibility');
+    $plainButton=blog_render_button_block("url: https://example.org/\nnofollow: false");
+    button_check(!str_contains($plainButton,'rel=') && !str_contains($plainButton,'nofollow') && !str_contains($plainButton,'noopener'),'Button without nofollow has no rel attribute');
+    button_check(str_contains(blog_render_button_block("url: https://example.org/\nnofollow: true"),'rel="noopener noreferrer nofollow"'),'Button with nofollow keeps full rel');
+    $plainLink=blog_render_inline_markdown('[Site](https://example.org/) ![x](/uploads/blogs/a.png) [![Img](/uploads/blogs/a.png)](https://example.org/p)');
+    button_check(!str_contains($plainLink,'rel=') && substr_count($plainLink,'target="_blank"')===2,'Links/linked images without nofollow have no rel attribute');
+    $nfLink=blog_render_inline_markdown('[Site](https://example.org/){nofollow} [![Img](/uploads/blogs/a.png)](https://example.org/p){nofollow}');
+    button_check(substr_count($nfLink,'rel="noopener noreferrer nofollow"')===2,'Links/linked images with {nofollow} keep full rel');
     echo "PASS: legacy blocks, editor saves/reopening, URL rejection, button settings, shared view/API HTML and preserved playnow path/query.\n";
 } finally { button_cleanup($dir); }
