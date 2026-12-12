@@ -61,6 +61,7 @@ try {
             fresh_check(($response['ok'] ?? false) === true, "$state storage: $endpoint");
             if ($endpoint === 'blog-post-list.php') fresh_check($response['blogs'] === [], 'Empty blog list');
             if ($endpoint === 'slot-list.php') fresh_check($response['slots'] === [], 'Empty game list');
+            if ($endpoint === 'settings/seo.php') fresh_check(($response['settings']['ahrefs_site_verification'] ?? null) === '', 'Public SEO API exposes empty Ahrefs verification');
         }
         fresh_check(is_dir($temp . '/admin/storage/api-cache'), 'List cache created on demand');
         fresh_check(fresh_run('require "admin/includes/admin-support-data.php"; echo json_encode([admin_ticket_rows(),admin_chat_rows("")]);') === '[[],[]]', 'Empty support lists');

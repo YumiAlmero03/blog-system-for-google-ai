@@ -131,13 +131,13 @@ $title='Sports Category Layouts';require __DIR__ . '/../../../partials/support-h
 <?php
 $registeredSportsList = sports_registry_get_all();
 foreach ($registeredSportsList as &$sp) {
-    $sp['image_url'] = $sp['image_path'] ?? '';
+    $sp['image_url'] = sports_api_image_url((string)($sp['image_path'] ?? ''));
 }
 unset($sp);
 $registeredSportsMap = array_column($registeredSportsList, null, 'slug');
 foreach (tournament_get_all(null, true) as $tournament) {
     $key = $tournament['odds_sport_key'];
-    $registeredSportsMap[$key] = ['name'=>$tournament['title'],'slug'=>$key,'image_url'=>sports_registry_resolve_sport_image($key, false)];
+    $registeredSportsMap[$key] = ['name'=>$tournament['title'],'slug'=>$key,'image_url'=>sports_api_image_url(sports_registry_resolve_sport_image($key, false))];
 }
 
 $registeredTeamsMap = [];
@@ -145,7 +145,7 @@ try {
     $allTeams = sports_registry_pdo()->query('SELECT id, sports_category_id AS sport_id, name, slug, NULL AS code, image_path, image_key FROM participants WHERE enabled = 1')->fetchAll();
     foreach ($allTeams as $t) {
         if (!empty($t['image_path'])) {
-            $u = $t['image_path'];
+            $u = sports_api_image_url((string)$t['image_path']);
             $registeredTeamsMap[$t['slug']] = $u;
             $registeredTeamsMap[strtolower($t['name'])] = $u;
             if (!empty($t['code'])) {
@@ -155,7 +155,7 @@ try {
     }
 } catch (Throwable) {}
 ?>
-<script id="default-image-data" type="application/json"><?= json_encode(site_default_image(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
+<script id="default-image-data" type="application/json"><?= json_encode(sports_api_image_url(site_default_image()), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script id="registered-sports-data" type="application/json"><?= json_encode($registeredSportsMap, JSON_UNESCAPED_SLASHES) ?></script>
 <script id="registered-teams-data" type="application/json"><?= json_encode($registeredTeamsMap, JSON_UNESCAPED_SLASHES) ?></script>
 <?php if($config['catalog_url']):?>

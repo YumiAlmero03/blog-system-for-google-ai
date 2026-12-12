@@ -358,7 +358,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
               <label for="default-image">Default fallback image</label>
               <p>Used when a blog featured image or sports logo is missing. Existing images stay unchanged.</p>
               <?php if (site_default_image() !== ''): ?>
-                <img src="<?= h(site_default_image()) ?>" alt="Current default image" width="160" style="max-height:120px;object-fit:contain;">
+                <img src="<?= app_base_path().h(site_default_image()) ?>" alt="Current default image" width="160" style="max-height:120px;object-fit:contain;">
               <?php endif; ?>
               <input type="file" id="default-image" name="default_image" accept="image/png,image/jpeg,image/webp,image/avif">
               <small>PNG, JPEG, WebP or AVIF. Maximum 10 MB.</small>
@@ -487,8 +487,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             <?php endif; ?>
 
             <div class="actions" style="margin-top:14px;">
+              <input type="hidden" name="action" value="pull_repo_update">
               <button type="button" id="btn-check-updates" class="btn btn-secondary btn-sm">Check for Updates</button>
-              <button type="submit" name="action" value="pull_repo_update" id="btn-pull-update" class="btn btn-primary btn-sm <?= !empty($repoStatus['has_update']) ? 'pulse-button' : '' ?>" <?= (empty($repoStatus['is_git']) || empty($repoStatus['can_update'])) ? 'disabled' : '' ?>>Pull Latest Update</button>
+              <button type="submit" name="action" value="pull_repo_update" id="btn-pull-update" class="btn btn-primary btn-sm <?= !empty($repoStatus['has_update']) ? 'pulse-button' : '' ?>" <?= (empty($repoStatus['is_git']) || empty($repoStatus['can_update']) || !empty($repoStatus['has_uncommitted'])) ? 'disabled' : '' ?>>Pull Latest Update</button>
             </div>
           </form>
 
@@ -643,6 +644,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         } else {
           commitsContainer.style.display = 'none';
         }
+      } else if (data.fetch_error) {
+        badgeContainer.innerHTML = '<span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#fff8e6; color:#873800; border:1px solid #ffd591;">Fetch Warning</span>';
+        msgArea.innerHTML = '<div style="padding:10px 14px; background:#fff8e6; border:1px solid #ffd591; border-radius:6px; font-size:0.85rem; color:#873800; margin-bottom:12px;"><strong>Notice:</strong> ' + escapeHtml(data.fetch_error) + '</div>';
+        if (btnPull) {
+          btnPull.disabled = false;
+          btnPull.classList.remove('pulse-button');
+        }
+        commitsContainer.style.display = 'none';
       } else {
         badgeContainer.innerHTML = '<span class="badge" style="display:inline-block; padding:4px 10px; border-radius:4px; font-size:0.8rem; font-weight:700; background:#e9f8ef; color:#0d6630; border:1px solid #9bd5af;">Up to Date</span>';
         let msg = 'You are running the latest version from ' + escapeHtml(data.remote_branch || 'v2') + '.';
@@ -690,15 +699,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     }
 
     card.addEventListener('submit', function(e) {
-      const clicked = document.activeElement;
-      if (clicked && clicked.name === 'action' && clicked.value === 'pull_repo_update') {
+      const clicked = e.submitter || document.activeElement;
+      if (!clicked || (clicked.name === 'action' && clicked.value === 'pull_repo_update') || clicked === btnPull) {
         const confirmed = confirm("Are you sure you want to pull the latest update from the repository?\n\nA full backup of your databases, uploads, and files will be automatically created before updating.");
         if (!confirmed) {
           e.preventDefault();
           return;
         }
-        btnPull.disabled = true;
-        btnPull.textContent = 'Updating & creating backup...';
+        if (btnPull) {
+          btnPull.disabled = true;
+          btnPull.textContent = 'Updating & creating backup...';
+        }
       }
     });
 

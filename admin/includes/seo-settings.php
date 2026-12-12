@@ -7,8 +7,21 @@ const SEO_SETTING_KEYS = [
     'google_analytics_id'=>'google_analytics_id',
     'google_tag_id'=>'google_tag_id',
     'google_search_console_verification'=>'google_search_console_verification',
+    'ahrefs_site_verification'=>'ahrefs_site_verification',
     'default_seo_title'=>'default_seo_title', 'default_meta_description'=>'default_meta_description',
     'default_og_image'=>'default_og_image',
+];
+
+const SEO_SETTING_LIMITS = [
+    'website_name' => 120,
+    'website_url' => 2048,
+    'google_analytics_id' => 32,
+    'google_tag_id' => 32,
+    'google_search_console_verification' => 512,
+    'ahrefs_site_verification' => 512,
+    'default_seo_title' => 200,
+    'default_meta_description' => 500,
+    'default_og_image' => 2048,
 ];
 
 function seo_stored_settings(): array
@@ -42,11 +55,10 @@ function seo_valid_url(string $url): bool
 function seo_settings_save(array $input): array
 {
     if (!function_exists('auth_can') || !auth_can('admin')) throw new DomainException('Access denied.');
-    $limits = ['website_name'=>120,'website_url'=>2048,'google_analytics_id'=>32,'google_tag_id'=>32,'google_search_console_verification'=>512,'default_seo_title'=>200,'default_meta_description'=>500,'default_og_image'=>2048];
     $clean = [];
     foreach ($input as $key=>$value) {
-        if (!isset($limits[$key])) throw new InvalidArgumentException('Unknown SEO setting.');
-        if (!is_string($value) || strlen($value)>$limits[$key]) throw new InvalidArgumentException('Invalid ' . $key . '.');
+        if (!isset(SEO_SETTING_LIMITS[$key])) throw new InvalidArgumentException('Unknown SEO setting.');
+        if (!is_string($value) || strlen($value)>SEO_SETTING_LIMITS[$key]) throw new InvalidArgumentException('Invalid ' . $key . '.');
         $value = trim($value);
         if (preg_match('/[\x00-\x1f\x7f]/',$value) || strip_tags($value) !== $value) throw new InvalidArgumentException('Use plain text for ' . $key . '.');
         if ($key === 'website_name' && $value === '') throw new InvalidArgumentException('Website name is required.');

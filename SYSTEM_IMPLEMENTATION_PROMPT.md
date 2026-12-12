@@ -117,6 +117,7 @@ You are building a production-ready, **mobile-first**, SEO-optimized frontend we
    - Inject verification and analytics scripts dynamically from `GET /api/settings/seo.php` if non-empty:
      - `google_search_console_verification` → `<meta name="google-site-verification" content="...">`
      - `google_tag_id` (GTM) and/or `google_analytics_id` (GA4) injected once without duplicates.
+   - Include the escaped `settings.ahrefs_site_verification` token in `<meta name="ahrefs-site-verification" content="...">` in the homepage's initial HTML `<head>` when configured. [Ahrefs ownership verification](https://help.ahrefs.com/en/articles/3275938-verifying-ownership-of-your-project-or-website)
 3. **Semantic HTML & Keyword Architecture**:
    - Use proper landmarks: `<header>`, `<nav aria-label="...">`, `<main>`, `<article>`, `<section>`, `<footer>`.
    - **Strictly one `<h1>` per page** containing the page's primary keyword naturally.
@@ -148,6 +149,7 @@ Integrate the following exact public endpoints from this project. Do not invent 
         "google_analytics_id": "G-XXXXXXXXXX",
         "google_tag_id": "GTM-XXXXXXX",
         "google_search_console_verification": "...",
+        "ahrefs_site_verification": "...",
         "default_seo_title": "...",
         "default_meta_description": "...",
         "default_og_image": "/uploads/..."

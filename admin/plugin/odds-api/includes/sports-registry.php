@@ -2307,10 +2307,22 @@ function sports_registry_safe_image_url(string $path, bool $absolute = false): s
         return $path;
     }
     $rootRelative = '/' . ltrim($path, '/');
-    if ($absolute && function_exists('site_base_url')) {
-        $base = site_base_url();
-        if ($base !== '') {
-            return rtrim($base, '/') . $rootRelative;
+    if ($absolute) {
+        if (function_exists('app_url')) {
+            $uploadPrefix = app_url('/uploads/');
+            if (str_starts_with($rootRelative, '/uploads/') && !str_starts_with($rootRelative, $uploadPrefix)) {
+                $rootRelative = app_url($rootRelative);
+            }
+        }
+        $origin = function_exists('site_origin') ? site_origin() : '';
+        if ($origin !== '') {
+            return $origin . $rootRelative;
+        }
+        if (function_exists('site_base_url')) {
+            $base = site_base_url();
+            if ($base !== '') {
+                return rtrim($base, '/') . $rootRelative;
+            }
         }
     }
     return $rootRelative;

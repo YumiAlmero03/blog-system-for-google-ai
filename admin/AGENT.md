@@ -80,7 +80,7 @@ Base URL: your configured site origin. The current source inventory contains 14 
 | `/api/chat-session.php` | POST; GET for admin messages | Public transcript save; authenticated admin actions | Save transcripts, read messages, or reply. |
 | `/api/chat-auto-responses.php` | GET; admin POST | Public suggestions; admin/super-user management | Up to five enabled suggestions and unlimited keyword rules. |
 | `/api/customer-ticket.php` | POST | Public | Save a support ticket and attempt email delivery. |
-| `/api/settings/seo.php` | GET, POST | Public GET; admin/super-user POST | Read or update site SEO settings. |
+| `/api/settings/seo.php` | GET, POST | Public GET; admin/super-user POST with CSRF | Read or update site SEO settings, including the `ahrefs_site_verification` token. |
 
 Game routes remain `/game-api/slot-list.php`, `/game-api/provider-list.php`, and `/game-api/game.php`, with the canonical provider list implementation housed in `admin/plugin/games/api/provider-list.php`, forwarders in `game-api/` and `api/`, and catalogue data in `games.sqlite`. Public eligibility includes the global Games switch, publication, processing, provider approval, visibility, slug validity, and PH restrictions. Disabling Games returns empty game/provider lists (including sample mode) and 404 game details. Local game-list thumbnails use `/uploads/games/...`.
 

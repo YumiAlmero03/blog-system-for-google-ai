@@ -27,10 +27,10 @@ function imageUrl(url, uploadBase) {
     if (parsed.pathname.startsWith('/uploads/')) {
       return uploadBase.href + parsed.pathname.slice('/uploads/'.length) + parsed.search + parsed.hash;
     }
+    return parsed.href;
   } catch {
     return src;
   }
-  return src;
 }
 
 export function isDateField(path = '', label = '') {

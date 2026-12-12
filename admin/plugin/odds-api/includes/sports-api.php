@@ -891,6 +891,22 @@ function sports_api_merge_bookmakers(mixed &$data): void
     unset($event);
 }
 
+function sports_api_image_url(string $path): string
+{
+    $path = trim($path);
+    if ($path === '') return '';
+    if (preg_match('~^https?://~i', $path) === 1) {
+        return $path;
+    }
+    $rootRelative = '/' . ltrim($path, '/');
+    $uploadPrefix = app_url('/uploads/');
+    if (str_starts_with($rootRelative, '/uploads/') && !str_starts_with($rootRelative, $uploadPrefix)) {
+        $rootRelative = app_url($rootRelative);
+    }
+    $origin = site_origin();
+    return $origin !== '' ? $origin . $rootRelative : $rootRelative;
+}
+
 function sports_api_project(mixed $data,array $layout,int $columns,int $limit=0,string $currentSport=''): array
 {
     $budget=20000;$truncated=false;$defaultImage=site_default_image();
@@ -1091,7 +1107,8 @@ function sports_api_project(mixed $data,array $layout,int $columns,int $limit=0,
                     $imgUrl = $sourceMode === 'custom' && is_scalar($value) && (string)$value!=='' ? (string)$value : $interpolate($node['url']??'', $contexts);
                 }
 
-                $fallbackImage = $defaultImage;
+                $fallbackImage = sports_api_image_url($defaultImage);
+                $imgUrl = sports_api_image_url($imgUrl);
                 if ($imgUrl === '') $imgUrl = $fallbackImage;
                 $rawImgW = isset($node['image_width']) && (string)$node['image_width'] !== '' ? trim((string)$node['image_width']) : '';
                 if ($rawImgW === '' && isset($node['width']) && preg_match('/^\d+(?:px|rem|em)$/i', trim((string)$node['width']))) {
@@ -1418,7 +1435,7 @@ function sports_api_tree(array $options = []): array
             'slug' => (string)$cat['slug'],
             'image_key' => (string)$cat['image_key'],
             'image_path' => $imagePath,
-            'image_url' => $imagePath,
+            'image_url' => sports_api_image_url($imagePath),
             'enabled' => (int)$cat['enabled'],
             'tournaments_count' => count($catTournaments),
             'tournaments' => $catTournaments,

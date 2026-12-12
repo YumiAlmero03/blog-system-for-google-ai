@@ -22,6 +22,9 @@ function public_head_html(array $page = []): string
     if (empty($GLOBALS['seo_tracking_rendered'])) {
         $GLOBALS['seo_tracking_rendered'] = true;
         if ($settings['google_search_console_verification'] !== '') $html .= '<meta name="google-site-verification" content="' . $escape($settings['google_search_console_verification']) . '">' . "\n";
+        if ($settings['ahrefs_site_verification'] !== '') {
+            $html .= '<meta name="ahrefs-site-verification" content="' . $escape($settings['ahrefs_site_verification']) . '">' . "\n";
+        }
         $id = $settings['google_analytics_id'];
         $hasGtag = false;
         if ($id !== '' && preg_match('/^G-[A-Z0-9]{10}$/D',$id)) {

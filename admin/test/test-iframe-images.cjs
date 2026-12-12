@@ -22,7 +22,11 @@ const phpString=s=>"'"+s.replaceAll('\\','\\\\').replaceAll("'","\\'")+"'";
 const setup=`<?php
 putenv('APP_STORAGE_DIR='.__DIR__.'/storage');
 putenv('DB_TYPE=sqlite');
-putenv('SITE_BASE_URL=https://example.test');
+require ${phpString(root+'/admin/includes/env.php')};
+putenv('APP_BASE_PATH=');
+putenv('SITE_BASE_URL=');
+$_ENV['APP_BASE_PATH']=$_SERVER['APP_BASE_PATH']='';
+$_ENV['SITE_BASE_URL']=$_SERVER['SITE_BASE_URL']='';
 require ${phpString(root+'/admin/plugin/odds-api/includes/sports-images.php')};
 require ${phpString(root+'/admin/plugin/odds-api/includes/sports-api.php')};
 $c=sports_category_save(['name'=>'Basketball','slug'=>'basketball','enabled'=>1]);
@@ -62,7 +66,13 @@ const timer=setInterval(async ()=>{
    label:getComputedStyle(document.querySelector('#events .api-label')).color,
    button:getComputedStyle(document.querySelector('#events .primary-emerald-button')).backgroundColor,
   };
-  const {renderLayout}=await import(appBasePath+'/admin/plugin/odds-api/public/render.js');
+  const appModule=new URL(document.querySelector('script[type="module"][src*="/public/app.js"]').src);
+  const rendererModule=new URL('render.js',appModule);
+  rendererModule.search=appModule.search;
+  if (!appModule.searchParams.get('v') || !performance.getEntriesByName(rendererModule.href).length) {
+   document.querySelector('#test-result').textContent='FAIL: iframe app and renderer did not load the same asset version'; return;
+  }
+  const {renderLayout}=await import(rendererModule);
   const fixture=document.createElement('div');
   fixture.style.width='1000px';document.body.append(fixture);
   const field={type:'field',value:'Team',width:'50%'};
@@ -99,6 +109,7 @@ const timer=setInterval(async ()=>{
     {type:'image',url:appBasePath+uploadPath},
     {type:'image',url:canonicalLogo},
     {type:'image',url:externalLogo},
+    {type:'image',url:'/assets/club.svg'},
   ]}]},appBasePath,canonicalUploadBase);
   const uploadSources=[...uploadHost.querySelectorAll('img')].map(img=>img.getAttribute('src'));
   const uploadUrlsOk=JSON.stringify(uploadSources)===JSON.stringify([
@@ -106,6 +117,7 @@ const timer=setInterval(async ()=>{
     canonicalLogo,
     canonicalLogo,
     externalLogo,
+    location.origin+'/assets/club.svg',
   ]);
   await new Promise(r=>setTimeout(r,200));
   const phs=[...phHost.querySelectorAll('.api-img-placeholder')];

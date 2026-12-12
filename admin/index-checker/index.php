@@ -61,6 +61,26 @@ foreach ($params as $i=>$value) $stmt->bindValue($i+1,$value);
 $stmt->bindValue(count($params)+1,$size,PDO::PARAM_INT); $stmt->bindValue(count($params)+2,($page-1)*$size,PDO::PARAM_INT); $stmt->execute(); $rows=$stmt->fetchAll();
 $summary=$pdo->query('SELECT check_status,COUNT(*) FROM index_checks WHERE in_sitemap=1 GROUP BY check_status')->fetchAll(PDO::FETCH_KEY_PAIR);
 $sitemaps=$pdo->query('SELECT DISTINCT sitemap_url FROM index_checks ORDER BY sitemap_url')->fetchAll(PDO::FETCH_COLUMN);
+$sitemapIndexUrl = rtrim(seo_settings()['website_url'], '/') . '/sitemap-index.xml';
+$sitemapIndexPath = site_root_path() . '/sitemap-index.xml';
+$publishedSitemaps = [];
+if (index_checker_url($sitemapIndexUrl) && is_file($sitemapIndexPath)) {
+    $publishedSitemaps[] = $sitemapIndexUrl;
+    $xml = new DOMDocument();
+    if (@$xml->load($sitemapIndexPath, LIBXML_NONET) && $xml->doctype === null) {
+        $namespace = 'http://www.sitemaps.org/schemas/sitemap/0.9';
+        $root = $xml->documentElement;
+        if ($root?->localName === 'sitemapindex' && $root->namespaceURI === $namespace) {
+            foreach ($root->getElementsByTagNameNS($namespace, 'loc') as $node) {
+                $url = trim($node->textContent);
+                if (index_checker_url($url)) {
+                    $publishedSitemaps[] = $url;
+                }
+            }
+        }
+    }
+    $publishedSitemaps = array_unique($publishedSitemaps);
+}
 $last=$pdo->query('SELECT * FROM index_check_runs ORDER BY id DESC LIMIT 1')->fetch();
 $autoStatus=indexing_automation_status($pdo);
 $canRunAutoBatch=$autoStatus['google_configured'] && $autoStatus['indexing_api_enabled'] && $autoStatus['google_cooldown_until']===null && $autoStatus['quota_remaining']>0;
@@ -70,6 +90,18 @@ $title='Index Checker'; require __DIR__ . '/../partials/support-head.php';
 <p>Total Sitemap URLs: <strong><?= array_sum($summary) ?></strong> · Indexed: <?= (int)($summary['Indexed'] ?? 0) ?> · Not Indexed: <?= (int)($summary['Not Indexed'] ?? 0) ?> · Pending: <?= (int)($summary['Pending'] ?? 0) ?> · Errors: <?= (int)($summary['Error'] ?? 0) ?> · Unknown: <?= (int)($summary['Unknown'] ?? 0) ?></p>
 <p>Last Daily Run: <?= $last ? h(checker_date($last['started_at']).' · '.$last['state'].' · '.$last['processed'].' inspected') : 'Not run yet' ?>. Times are UTC.</p>
 <p>Results describe Google's stored index information. Rechecks are queued for the scheduled worker. <a href="<?= h(app_url('/admin/settings/seo/')) ?>">SEO Settings</a> · <a href="<?= h(app_url('/admin/settings.php')) ?>">Settings</a></p>
+<section aria-labelledby="sitemaps-heading">
+  <h2 id="sitemaps-heading">Sitemaps</h2>
+  <?php if ($publishedSitemaps): ?>
+    <ul style="overflow-wrap:anywhere;">
+      <?php foreach ($publishedSitemaps as $url): ?>
+        <li><a href="<?= h($url) ?>"><?= h($url) ?></a></li>
+      <?php endforeach; ?>
+    </ul>
+  <?php else: ?>
+    <p>No local sitemap index is available. Generate <code>sitemap-index.xml</code> in the public webroot to show it here.</p>
+  <?php endif; ?>
+</section>
 <section style="margin:12px 0;padding:12px 14px;background:var(--surface-soft,#f8f9fa);border:1px solid var(--border,#ddd);border-radius:8px;font-size:0.9rem;">
   <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
     <div>
