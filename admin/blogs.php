@@ -246,7 +246,7 @@ $blogCategoryOptions = blog_categories_all();
         </div>
 
         <input type="hidden" id="csrf-token" value="<?= h(csrf_token()) ?>">
-        <input type="file" id="blog-import-file" accept=".zip,.xml,application/zip,application/xml,text/xml" hidden>
+        <input type="file" id="blog-import-file" accept=".zip,.xml,.json,application/zip,application/xml,text/xml,application/json" hidden>
         <div id="notice" class="notice" role="status"></div>
         <div class="admin-actions" style="justify-content:flex-start; margin-bottom:12px;">
           <a href="<?= h(app_url('/admin/blog-export.php')) ?>" class="btn btn-secondary btn-sm">Download Blogs</a>

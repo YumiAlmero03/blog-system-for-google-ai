@@ -6,6 +6,7 @@ require_once __DIR__ . '/includes/blog-import-batches.php';
 require_auth();
 require_post();
 require_valid_csrf();
+@set_time_limit(60);
 header('Content-Type: application/json; charset=UTF-8');
 
 try {
@@ -18,11 +19,11 @@ try {
         $result = blog_import_batch($pdo, $id, $owner, $revision);
     } else {
         $file = $_FILES['import_file'] ?? null;
-        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name'])) throw new InvalidArgumentException('Select a blog export ZIP or WordPress XML file.');
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name'])) throw new InvalidArgumentException('Select a blog export ZIP, WordPress XML, or JSON file.');
         if ((int) ($file['size'] ?? 0) <= 0 || (int) $file['size'] > BLOG_IMPORT_MAX_BYTES) throw new InvalidArgumentException('Select an import file up to 100 MB.');
         $extension = strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
-        if (!in_array($extension, ['zip', 'xml'], true)) throw new InvalidArgumentException('Select a blog export ZIP or WordPress XML file.');
-        $result = blog_import_start($pdo, $file['tmp_name'], $extension === 'xml', $owner);
+        if (!in_array($extension, ['zip', 'xml', 'json'], true)) throw new InvalidArgumentException('Select a blog export ZIP, WordPress XML, or JSON file.');
+        $result = blog_import_start($pdo, $file['tmp_name'], $extension, $owner);
     }
     // Keep this token stable so an interrupted batch can be retried safely.
     echo json_encode($result + ['csrfToken' => csrf_token()], JSON_UNESCAPED_SLASHES);

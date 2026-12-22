@@ -39,7 +39,7 @@
         const batch = new FormData();
         batch.append('job_id', result.jobId);
         batch.append('revision', String(result.revision));
-        await wait(2200);
+        await wait(400);
         result = await request(batch, true);
       }
       return result;

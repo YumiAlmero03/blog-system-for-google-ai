@@ -1445,8 +1445,11 @@ function blogs_upsert_with_pdo(PDO $pdo, array $blog): array
 {
     $blog['content'] = blog_normalize_content_links($blog['content']);
     $blog = blog_taxonomy_validate_assignment($pdo, $blog);
-    require_once __DIR__ . '/indexing-queue.php';
-    indexing_content_changed($pdo, 'blog');
+    $deferSideEffects = !empty($GLOBALS['blog_import_defer_side_effects']);
+    if (!$deferSideEffects) {
+        require_once __DIR__ . '/indexing-queue.php';
+        indexing_content_changed($pdo, 'blog');
+    }
     $values = [
         'id' => $blog['id'],
         'slug' => $blog['slug'],
@@ -1499,10 +1502,12 @@ function blogs_upsert_with_pdo(PDO $pdo, array $blog): array
     }
 
     blog_taxonomy_assign_tags($pdo, $blog);
-    require_once __DIR__ . '/indexing-queue.php';
-    indexing_content_changed($pdo, 'blog');
-    require_once __DIR__ . '/blog-sitemap.php';
-    blog_sitemap_auto_refresh($pdo);
+    if (!$deferSideEffects) {
+        require_once __DIR__ . '/indexing-queue.php';
+        indexing_content_changed($pdo, 'blog');
+        require_once __DIR__ . '/blog-sitemap.php';
+        blog_sitemap_auto_refresh($pdo);
+    }
     return $blog;
 }
 

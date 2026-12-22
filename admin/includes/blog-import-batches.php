@@ -117,6 +117,27 @@ function blog_import_restore_image(ZipArchive $zip, string $name, array $manifes
 
 function blog_import_record(PDO $pdo, mixed $record, bool $isWordPress, array $imageMap): string
 {
+    if (is_array($record)) {
+        if (isset($record['content_html']) && is_string($record['content_html']) && trim($record['content_html']) !== '' && empty($record['content'])) {
+            if (strlen($record['content_html']) > 1024 * 1024) return 'failed';
+            $record['content'] = blog_wordpress_markdown($record['content_html']);
+        }
+        if (!isset($record['excerpt']) && isset($record['meta_description']) && is_string($record['meta_description'])) {
+            $record['excerpt'] = $record['meta_description'];
+        }
+        if (!isset($record['focusKeyphrase']) && isset($record['primary_keyword']) && is_string($record['primary_keyword'])) {
+            $record['focusKeyphrase'] = $record['primary_keyword'];
+        }
+        if (!isset($record['seoTitle']) && isset($record['seo_title']) && is_string($record['seo_title'])) {
+            $record['seoTitle'] = $record['seo_title'];
+        }
+        if (!isset($record['featuredImage']) && isset($record['featured_image']) && is_string($record['featured_image'])) {
+            $record['featuredImage'] = $record['featured_image'];
+        }
+        if (!isset($record['wordpressTags']) && isset($record['tags']) && is_array($record['tags'])) {
+            $record['wordpressTags'] = array_values(array_filter(array_map('strval', $record['tags'])));
+        }
+    }
     if ($isWordPress && is_array($record) && isset($record['wordpressHtml'])) {
         if (!is_string($record['wordpressHtml']) || strlen($record['wordpressHtml']) > 1024 * 1024) return 'failed';
         $record['content'] = blog_wordpress_markdown($record['wordpressHtml']);
@@ -149,7 +170,7 @@ function blog_import_record(PDO $pdo, mixed $record, bool $isWordPress, array $i
     }
     $normalized['id'] = $existingId !== false ? (string) $existingId : $slug;
     blog_taxonomy_import_category($pdo, $normalized['category']);
-    if ($isWordPress) {
+    if ($isWordPress || !empty($record['wordpressTags'])) {
         $normalized['tagIds'] = [];
         foreach ($record['wordpressTags'] ?? [] as $tagName) {
             $tagSlug = normalize_slug($tagName);
@@ -189,9 +210,11 @@ function blog_import_cleanup(array $state): void
     @rmdir($state['directory']);
 }
 
-function blog_import_start(PDO $pdo, string $source, bool $isWordPress, string $owner): array
+function blog_import_start(PDO $pdo, string $source, bool|string $sourceType, string $owner): array
 {
     blog_import_jobs_init($pdo);
+    $format = is_string($sourceType) ? strtolower($sourceType) : ($sourceType ? 'xml' : 'zip');
+    $isWordPress = $format === 'xml';
     $id = bin2hex(random_bytes(24));
     $directory = sys_get_temp_dir() . '/cms-blog-import-' . $id;
     if (!mkdir($directory, 0700)) throw new RuntimeException('Could not prepare import storage.');
@@ -199,11 +222,29 @@ function blog_import_start(PDO $pdo, string $source, bool $isWordPress, string $
     $output = null;
     try {
         $images = [];
-        if ($isWordPress) {
+        if ($format === 'xml') {
             $xml = file_get_contents($source);
             if ($xml === false) throw new RuntimeException('Could not read XML upload.');
             $manifest = blog_wordpress_manifest($xml, true);
             unset($xml);
+        } elseif ($format === 'json') {
+            $rawJson = file_get_contents($source);
+            if ($rawJson === false) throw new RuntimeException('Could not read JSON upload.');
+            $rawJson = preg_replace('/^\xEF\xBB\xBF/', '', $rawJson) ?? $rawJson;
+            $decoded = json_decode($rawJson, true);
+            unset($rawJson);
+            if (!is_array($decoded)) throw new InvalidArgumentException('Invalid blog JSON file.');
+            if (isset($decoded['blogs']) && is_array($decoded['blogs'])) {
+                $blogsList = $decoded['blogs'];
+            } elseif (array_is_list($decoded)) {
+                $blogsList = $decoded;
+            } elseif (isset($decoded['title'])) {
+                $blogsList = [$decoded];
+            } else {
+                throw new InvalidArgumentException('JSON file must be an array of blog posts or an object containing a "blogs" array.');
+            }
+            $manifest = ['blogs' => $blogsList, 'images' => [], 'skipped' => 0];
+            unset($decoded, $blogsList);
         } else {
             if (!class_exists('ZipArchive')) throw new RuntimeException('ZIP import is unavailable.');
             if (!copy($source, $directory . '/source.zip')) throw new RuntimeException('Could not stage ZIP upload.');
@@ -313,23 +354,29 @@ function blog_import_batch(PDO $pdo, string $id, string $owner, int $revision): 
         } else {
             $input = fopen($state['directory'] . '/posts.jsonl', 'rb');
             if ($input === false || fseek($input, $state['postOffset']) !== 0) throw new RuntimeException('Staged posts are unavailable. Please select the file again.');
-            for ($i = 0; $i < BLOG_IMPORT_BATCH_POSTS && $state['postCursor'] < $state['total']; $i++) {
-                $line = fgets($input);
-                if ($line === false) throw new RuntimeException('Could not read staged post.');
-                $record = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
-                // A bad record does not roll back other posts in this batch.
-                $pdo->exec('SAVEPOINT blog_import_record');
-                try {
-                    $outcome = blog_import_record($pdo, $record, $state['wordpress'], $state['imageMap']);
-                } catch (InvalidArgumentException $error) {
-                    $pdo->exec('ROLLBACK TO SAVEPOINT blog_import_record');
-                    $outcome = 'failed';
+            $previousDefer = $GLOBALS['blog_import_defer_side_effects'] ?? false;
+            $GLOBALS['blog_import_defer_side_effects'] = true;
+            try {
+                for ($i = 0; $i < BLOG_IMPORT_BATCH_POSTS && $state['postCursor'] < $state['total']; $i++) {
+                    $line = fgets($input);
+                    if ($line === false) throw new RuntimeException('Could not read staged post.');
+                    $record = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+                    // A bad record does not roll back other posts in this batch.
+                    $pdo->exec('SAVEPOINT blog_import_record');
+                    try {
+                        $outcome = blog_import_record($pdo, $record, $state['wordpress'], $state['imageMap']);
+                    } catch (InvalidArgumentException $error) {
+                        $pdo->exec('ROLLBACK TO SAVEPOINT blog_import_record');
+                        $outcome = 'failed';
+                    }
+                    $pdo->exec('RELEASE SAVEPOINT blog_import_record');
+                    $state['counts'][$outcome]++;
+                    $state['postCursor']++;
+                    $state['postOffset'] = ftell($input);
+                    if (microtime(true) - $started >= BLOG_IMPORT_BATCH_SECONDS) break;
                 }
-                $pdo->exec('RELEASE SAVEPOINT blog_import_record');
-                $state['counts'][$outcome]++;
-                $state['postCursor']++;
-                $state['postOffset'] = ftell($input);
-                if (microtime(true) - $started >= BLOG_IMPORT_BATCH_SECONDS) break;
+            } finally {
+                $GLOBALS['blog_import_defer_side_effects'] = $previousDefer;
             }
             fclose($input);
             $input = null;
@@ -347,6 +394,12 @@ function blog_import_batch(PDO $pdo, string $id, string $owner, int $revision): 
         if (is_resource($input)) fclose($input);
     }
     blog_clear_api_cache();
-    if ($state['done']) blog_import_cleanup($state);
+    if ($state['done']) {
+        blog_import_cleanup($state);
+        require_once __DIR__ . '/indexing-queue.php';
+        indexing_content_changed($pdo, 'blog');
+        require_once __DIR__ . '/blog-sitemap.php';
+        blog_sitemap_auto_refresh($pdo);
+    }
     return blog_import_progress($state);
 }
