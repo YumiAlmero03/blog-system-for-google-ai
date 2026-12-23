@@ -23,6 +23,28 @@ function repo_function_available(string $functionName): bool
     return !in_array(strtolower($functionName), $list, true);
 }
 
+function repo_normalize_path(string $path): string
+{
+    $normalized = str_replace('\\', '/', $path);
+    $isAbsolute = str_starts_with($normalized, '/');
+    $parts = [];
+    foreach (explode('/', $normalized) as $segment) {
+        if ($segment === '' || $segment === '.') {
+            continue;
+        }
+        if ($segment === '..') {
+            if ($parts !== [] && end($parts) !== '..') {
+                array_pop($parts);
+            } elseif (!$isAbsolute) {
+                $parts[] = '..';
+            }
+            continue;
+        }
+        $parts[] = $segment;
+    }
+    return ($isAbsolute ? '/' : '') . implode('/', $parts);
+}
+
 function repo_path_allowed_by_open_basedir(string $path): bool
 {
     $openBasedir = (string) ini_get('open_basedir');
@@ -30,14 +52,14 @@ function repo_path_allowed_by_open_basedir(string $path): bool
         return true;
     }
 
-    $normalizedTarget = str_replace('\\', '/', $path);
+    $normalizedTarget = repo_normalize_path($path);
     $bases = explode(PATH_SEPARATOR, $openBasedir);
     foreach ($bases as $base) {
         $base = trim($base);
         if ($base === '') {
             continue;
         }
-        $normalizedBase = rtrim(str_replace('\\', '/', $base), '/');
+        $normalizedBase = rtrim(repo_normalize_path($base), '/');
         if ($normalizedBase === '') {
             return true;
         }
@@ -241,14 +263,14 @@ function repo_git_run(array $args, int $timeoutSeconds = 15): array
         return ['ok' => false, 'code' => 127, 'stdout' => '', 'stderr' => 'git executable not found.'];
     }
 
-    $cmd = array_merge([$git], $args);
+    $cwd = repo_root_dir();
+    $cmd = array_merge([$git, '-c', 'safe.directory=*'], $args);
     $descriptors = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
         2 => ['pipe', 'w'],
     ];
 
-    $cwd = repo_root_dir();
     $process = @proc_open($cmd, $descriptors, $pipes, $cwd);
     if (!is_resource($process)) {
         return ['ok' => false, 'code' => -1, 'stdout' => '', 'stderr' => 'Could not start git process.'];
