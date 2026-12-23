@@ -54,7 +54,13 @@ function generate_game_sitemaps(string $dbPath, string $output): array
     }
     $realOutput = @realpath($output) ?: rtrim($output, '/\\');
     $realSiteRoot = @realpath(site_root_path()) ?: site_root_path();
-    $lockPath = $realOutput === $realSiteRoot ? app_root_path() . '/.game-sitemaps.lock' : $output . '/.game-sitemaps.lock';
+    $configuredSitemapDir = env_value('GAME_SITEMAP_OUTPUT_DIR') === null ? env_value('SITEMAP_OUTPUT_DIR') : null;
+    $realConfiguredSitemapDir = is_string($configuredSitemapDir) && trim($configuredSitemapDir) !== ''
+        ? (@realpath(sitemap_output_dir()) ?: sitemap_output_dir())
+        : null;
+    $lockPath = ($realOutput === $realSiteRoot || ($realConfiguredSitemapDir !== null && $realOutput === $realConfiguredSitemapDir))
+        ? app_root_path() . '/.game-sitemaps.lock'
+        : $output . '/.game-sitemaps.lock';
     // A root-run updater may own this existing file. flock() needs a readable
     // handle, not write access to the lock file; keep using the same inode.
     $lockExists = is_file($lockPath);
@@ -220,7 +226,7 @@ if ((realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__ || (defined('GAMES
     }
     try {
         blogs_pdo(); // Apply schema defaults before opening the read-only sitemap snapshot.
-        $result = generate_game_sitemaps(games_db_path(), env_value('GAME_SITEMAP_OUTPUT_DIR') ?: site_root_path());
+        $result = generate_game_sitemaps(games_db_path(), sitemap_output_dir('GAME_SITEMAP_OUTPUT_DIR'));
         printf("Eligible games: %s\nPH-restricted excluded: %s\nSitemaps generated: %d\nURLs written: %s\nSitemap index updated.\nrobots.txt verified.\n",
             number_format($result['eligible']), number_format($result['excluded']), $result['chunks'], number_format($result['eligible']));
     } catch (Throwable $error) {

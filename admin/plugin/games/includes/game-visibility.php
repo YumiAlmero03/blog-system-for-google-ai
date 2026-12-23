@@ -81,7 +81,7 @@ function game_visibility_refresh(): void
 {
     blog_clear_api_cache();
     require_once __DIR__ . '/../scripts/generate-game-sitemaps.php';
-    $output = env_value('GAME_SITEMAP_OUTPUT_DIR') ?: site_root_path();
+    $output = sitemap_output_dir('GAME_SITEMAP_OUTPUT_DIR');
     require_once __DIR__ . '/../../../includes/indexing-queue.php';
     indexing_content_changed(blogs_pdo(), 'game');
     try { generate_game_sitemaps(games_db_path(), $output); }
