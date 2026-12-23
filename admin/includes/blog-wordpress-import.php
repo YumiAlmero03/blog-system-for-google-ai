@@ -8,10 +8,8 @@ function blog_clean_faq_question(string $question): string
     return trim(preg_replace('/\s+/u', ' ', $cleaned) ?? '');
 }
 
-// Convert WordPress article HTML to the editor's Markdown, without executing HTML.
-function blog_wordpress_markdown(string $html): string
+function blog_wordpress_document(string $html): DOMDocument
 {
-    if (trim($html) === '') return '';
     $doc = new DOMDocument();
     $previous = libxml_use_internal_errors(true);
     try {
@@ -20,7 +18,35 @@ function blog_wordpress_markdown(string $html): string
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
     }
-    $render = static function (DOMNode $node) use (&$render): string {
+    return $doc;
+}
+
+function blog_wordpress_image_url(string $url, string $site): string
+{
+    $url = trim($url);
+    if (str_starts_with($url, '//')) $url = 'https:' . $url;
+    if (str_starts_with($url, '/') && preg_match('~^https?://[^/?#]+~i', $site, $origin)) $url = $origin[0] . $url;
+    return preg_match('#^(https?://|/(?!/))[^\s<>]+$#i', $url) ? str_replace(['(', ')'], ['%28', '%29'], $url) : '';
+}
+
+// Share the choice of lazy/srcset candidate between staging and Markdown rendering.
+function blog_wordpress_image_source(DOMElement $image, string $site): string
+{
+    foreach (['data-src', 'data-lazy-src', 'src', 'srcset'] as $attribute) {
+        $candidate = trim($image->getAttribute($attribute));
+        if ($attribute === 'srcset') $candidate = preg_split('/[\s,]+/', $candidate)[0] ?? '';
+        $url = blog_wordpress_image_url($candidate, $site);
+        if ($url !== '') return $url;
+    }
+    return '';
+}
+
+// Convert WordPress article HTML to the editor's Markdown, without executing HTML.
+function blog_wordpress_markdown(string $html, string $site = ''): string
+{
+    if (trim($html) === '') return '';
+    $doc = blog_wordpress_document($html);
+    $render = static function (DOMNode $node) use (&$render, $site): string {
         if ($node instanceof DOMText) return str_replace(':::', ': : :', preg_replace('/\s+/u', ' ', $node->textContent) ?? '');
         if (!$node instanceof DOMElement) return '';
         $tag = strtolower($node->tagName);
@@ -77,13 +103,7 @@ function blog_wordpress_markdown(string $html): string
             return $href !== '' ? '[' . str_replace(['[', ']'], '', $label) . '](' . $href . ')' . $nofollow : $text;
         }
         if ($tag === 'img') {
-            // Lazy-loading plugins often leave src empty/placeholder and keep the real URL elsewhere.
-            $srcset = trim((string) (preg_split('/[\s,]+/', trim($node->getAttribute('srcset')))[0] ?? ''));
-            $src = '';
-            foreach ([$node->getAttribute('src'), $node->getAttribute('data-src'), $node->getAttribute('data-lazy-src'), $srcset] as $candidate) {
-                $src = $url($candidate);
-                if ($src !== '') break;
-            }
+            $src = blog_wordpress_image_source($node, $site);
             return $src !== '' ? "\n\n![" . str_replace(['[', ']'], '', $node->getAttribute('alt')) . '](' . $src . ")\n\n" : '';
         }
         if (preg_match('/^h([1-6])$/', $tag, $match)) return "\n\n" . str_repeat('#', (int) $match[1]) . ' ' . trim($text) . "\n\n";
@@ -379,6 +399,51 @@ function blog_repair_image_markdown(string $markdown, callable $localize): array
     return ['content' => $markdown, 'fixed' => $fixed, 'localized' => $localized, 'failures' => $failures];
 }
 
+// Shared by the streaming upload and the existing manifest/repair tools.
+function blog_wordpress_record(SimpleXMLElement $item, string $wp, string $excerptNamespace, array $authors, array $images, array $parentImages, bool $deferContent): ?array
+{
+    $data = $item->children($wp);
+    $status = (string) $data->status;
+    if ((string) $data->post_type !== 'post' || !in_array($status, ['publish', 'draft', 'pending', 'future', 'private'], true)) return null;
+    $meta = [];
+    foreach ($data->postmeta as $entry) $meta[(string) $entry->meta_key] = (string) $entry->meta_value;
+    $categories = $tags = [];
+    foreach ($item->category as $category) {
+        if ((string) $category['domain'] === 'category') $categories[] = (string) $category;
+        if ((string) $category['domain'] === 'post_tag') $tags[] = (string) $category;
+    }
+    $date = static function (string $value): ?int { return $value !== '' && !str_starts_with($value, '0000-') ? (strtotime($value . ' UTC') ?: null) : null; };
+    $published = $date((string) $data->post_date_gmt) ?? $date((string) $data->post_date);
+    $title = trim((string) $item->title);
+    $postId = trim((string) $data->post_id);
+    if (!preg_match('/^[1-9][0-9]{0,19}$/D', $postId)) $postId = '';
+    $slug = normalize_slug((string) $data->post_name) ?: normalize_slug($title);
+    if ($slug === '' && $postId !== '') $slug = 'wordpress-' . $postId;
+    $creator = (string) $item->children('http://purl.org/dc/elements/1.1/')->creator;
+    $rawContent = (string) $item->children('http://purl.org/rss/1.0/modules/content/')->encoded;
+    $seoTitle = $meta['_yoast_wpseo_title'] ?? $meta['rank_math_title'] ?? '';
+    $content = $deferContent ? '' : blog_wordpress_markdown($rawContent);
+    $excerpt = trim(strip_tags((string) $item->children($excerptNamespace)->encoded));
+    $thumbnail = trim($meta['_thumbnail_id'] ?? '');
+    $featured = ($images[$thumbnail] ?? '') ?: ($parentImages[$postId] ?? '');
+    return [
+        'wordpressId' => $postId, 'wordpressCategories' => array_values(array_unique($categories)),
+        'missingThumbnail' => $thumbnail !== '' && $featured === '',
+        'id' => $slug, 'slug' => $slug, 'title' => $title,
+        ...($deferContent ? ['wordpressHtml' => $rawContent] : []),
+        'content' => $content, 'author' => $authors[$creator] ?? $creator,
+        'category' => $categories[0] ?? '', 'wordpressTags' => array_slice($tags, 0, 100),
+        'excerpt' => $meta['_yoast_wpseo_metadesc'] ?? $meta['rank_math_description'] ?? ($excerpt ?: mb_substr(strip_tags($rawContent), 0, 360)),
+        'seoTitle' => $seoTitle !== '' && !str_contains($seoTitle, '%%') ? $seoTitle : $title,
+        'focusKeyphrase' => $meta['_yoast_wpseo_focuskw'] ?? $meta['rank_math_focus_keyword'] ?? '',
+        'featuredImage' => $featured,
+        'status' => trim((string) $data->post_password) !== '' ? 'draft' : match ($status) { 'publish' => 'published', 'future' => 'scheduled', default => 'draft' },
+        'publishedAt' => $status === 'publish' ? $published : null,
+        'scheduledAt' => $status === 'future' ? $published : null,
+        'createdAt' => $published ?? time(), 'updatedAt' => $date((string) $data->post_modified_gmt) ?? $date((string) $data->post_modified) ?? $published ?? time(),
+    ];
+}
+
 function blog_wordpress_manifest(string $xml, bool $deferContent = false): array
 {
     if (!function_exists('simplexml_load_string') || !class_exists('DOMDocument')) throw new RuntimeException('WordPress import requires the PHP XML extension.');
@@ -410,21 +475,9 @@ function blog_wordpress_manifest(string $xml, bool $deferContent = false): array
         }
     }
     foreach ($root->channel->item as $item) {
-        $data = $item->children($wp);
-        $status = (string) $data->status;
-        if ((string) $data->post_type !== 'post' || !in_array($status, ['publish', 'draft', 'pending', 'future', 'private'], true)) { $skipped++; continue; }
-        $meta = [];
-        foreach ($data->postmeta as $entry) $meta[(string) $entry->meta_key] = (string) $entry->meta_value;
-        $categories = $tags = [];
-        foreach ($item->category as $category) {
-            if ((string) $category['domain'] === 'category') $categories[] = (string) $category;
-            if ((string) $category['domain'] === 'post_tag') $tags[] = (string) $category;
-        }
-        $date = static function (string $value): ?int { return $value !== '' && !str_starts_with($value, '0000-') ? (strtotime($value . ' UTC') ?: null) : null; };
-        $published = $date((string) $data->post_date_gmt) ?? $date((string) $data->post_date);
-        $title = trim((string) $item->title);
-        $slug = normalize_slug((string) $data->post_name) ?: normalize_slug($title);
-        $creator = (string) $item->children('http://purl.org/dc/elements/1.1/')->creator;
+        $record = blog_wordpress_record($item, $wp, $namespaces['excerpt'] ?? $wp . 'excerpt/', $authors, $images, $parentImages, $deferContent);
+        if ($record === null) { $skipped++; continue; }
+        $blogs[] = $record;
         $rawContent = (string) $item->children('http://purl.org/rss/1.0/modules/content/')->encoded;
         if (preg_match_all('#(?:src|srcset)=["\']([^"\']+)["\']#i', $rawContent, $matches)) {
             foreach ($matches[1] as $candidate) {
@@ -434,22 +487,6 @@ function blog_wordpress_manifest(string $xml, bool $deferContent = false): array
                 }
             }
         }
-        $content = $deferContent ? '' : blog_wordpress_markdown($rawContent);
-        $excerpt = trim(strip_tags((string) $item->children($namespaces['excerpt'] ?? $wp . 'excerpt/')->encoded));
-        $blogs[] = [
-            'id' => $slug, 'slug' => $slug, 'title' => $title,
-            ...($deferContent ? ['wordpressHtml' => $rawContent] : []),
-            'content' => $content, 'author' => $authors[$creator] ?? $creator,
-            'category' => $categories[0] ?? '', 'wordpressTags' => array_slice($tags, 0, 100),
-            'excerpt' => $meta['_yoast_wpseo_metadesc'] ?? ($excerpt ?: mb_substr(strip_tags((string) $item->children('http://purl.org/rss/1.0/modules/content/')->encoded), 0, 360)),
-            'seoTitle' => !empty($meta['_yoast_wpseo_title']) && !str_contains($meta['_yoast_wpseo_title'], '%%') ? $meta['_yoast_wpseo_title'] : $title,
-            'focusKeyphrase' => $meta['_yoast_wpseo_focuskw'] ?? '',
-            'featuredImage' => ($images[$meta['_thumbnail_id'] ?? ''] ?? '') ?: ($parentImages[(string) $data->post_id] ?? ''),
-            'status' => trim((string) $data->post_password) !== '' ? 'draft' : match ($status) { 'publish' => 'published', 'future' => 'scheduled', default => 'draft' },
-            'publishedAt' => $status === 'publish' ? $published : null,
-            'scheduledAt' => $status === 'future' ? $published : null,
-            'createdAt' => $published ?? time(), 'updatedAt' => $date((string) $data->post_modified_gmt) ?? $published ?? time(),
-        ];
     }
     if (!$blogs) throw new InvalidArgumentException('The WordPress export contains no importable blog posts.');
     foreach ($images as $url) if (preg_match('#^https?://#i', $url)) $remoteImages[$url] = true;

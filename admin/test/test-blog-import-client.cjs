@@ -43,5 +43,18 @@ const vm = require('node:vm');
   assert.equal(calls[1].csrf_token, 'next');
   assert(notices.some((message) => message.includes('10 / 15')));
   assert.equal(listeners.size, 0, 'Leave-page warning removed after completion');
-  console.log('Batch import client tests passed.');
+  let uploads = 0;
+  context.fetch = async (_url, options) => {
+    uploads++;
+    assert(options.body.has('import_file'));
+    assert.equal(listeners.size, 0, 'XML never registers an unload warning');
+    return { ok: true, status: 200, result: { ok: true, queued: true, jobId: 'xml', done: false, total: 721 } };
+  };
+  const xml = await context.window.runBlogImport({
+    file: {name: 'posts.XML'}, getCsrf: () => csrf, updateCsrf: () => {},
+    parseJsonResponse: async (response) => response.result, onProgress: () => {},
+  });
+  assert.equal(xml.total, 721);
+  assert.equal(uploads, 1, 'XML returns immediately without a browser batch');
+  console.log('Batch and XML import client tests passed.');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

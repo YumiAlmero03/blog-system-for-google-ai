@@ -10,6 +10,10 @@ cd /path/to/www
 
 Regression tests are in [`../test`](../test/README.md).
 
+## WordPress blog imports
+
+See [WordPress import worker for aaPanel](BLOG-IMPORT.md) for the database migration, Supervisor and cron setup, logs, concurrency and recovery.
+
 ## Requirements
 
 - PHP CLI for `.php` scripts.

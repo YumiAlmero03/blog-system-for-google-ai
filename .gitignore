@@ -1,15 +1,19 @@
 /storage/
 /update-packages/
-/uploads/
+/uploads/*
+!/uploads/.gitkeep
 /admin/scripts/chat-socket/node_modules/
 # Private Google configuration (runtime storage must also remain outside the web root).
 .google-private*/
 google-config.json
 service-account*.json
 .game-sitemaps.lock
-/admin/storage/
-/admin/uploads/
-/admin/chats/
+/admin/storage/*
+!/admin/storage/.gitkeep
+/admin/uploads/*
+!/admin/uploads/.gitkeep
+/admin/chats/*
+!/admin/chats/.gitkeep
 /admin/update-packages/
 /admin/.env
 /admin/.vscode/

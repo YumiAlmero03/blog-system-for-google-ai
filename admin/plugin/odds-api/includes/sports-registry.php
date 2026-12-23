@@ -78,6 +78,7 @@ function sports_registry_install(PDO $pdo): void
             last_sync_status TEXT NOT NULL DEFAULT (''),
             last_sync_message TEXT NOT NULL DEFAULT (''),
             enrich_api_url TEXT NOT NULL DEFAULT (''),
+            bookmakers TEXT NOT NULL DEFAULT (''),
             api_config LONGTEXT NOT NULL DEFAULT ('{}'),
             created_at BIGINT NOT NULL,
             updated_at BIGINT NOT NULL,

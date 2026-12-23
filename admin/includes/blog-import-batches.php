@@ -1,11 +1,10 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/blog-storage.php';
-require_once __DIR__ . '/image-validation.php';
+require_once __DIR__ . '/blog-import-images.php';
 require_once __DIR__ . '/blog-wordpress-import.php';
 
 const BLOG_IMPORT_MAX_BYTES = 100 * 1024 * 1024;
-const BLOG_IMPORT_MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const BLOG_IMPORT_BATCH_POSTS = 10;
 const BLOG_IMPORT_BATCH_IMAGES = 3;
 const BLOG_IMPORT_BATCH_SECONDS = 3.0;
@@ -17,50 +16,6 @@ function blog_import_log(array &$state, string $status, string $message, ?string
     $state['logs'][] = $entry;
     if (count($state['logs']) > 200) array_shift($state['logs']);
     error_log('Blog import [' . $status . '] ' . $message . ($url !== null ? ' ' . $url : ''));
-}
-
-/**
- * Download one remote image, validate it, and store it in both upload roots.
- * Files are named by content hash, so repeated imports/repairs reuse the same file instead of
- * piling up duplicates. Returns the local web path, e.g. /uploads/blogs/<hash>.webp.
- */
-function blog_import_localize_remote_image(string $url): string
-{
-    if (!preg_match('#^https?://#i', $url) || strlen($url) > 2048) throw new RuntimeException('Unsupported remote image URL.');
-    $uploadDirAdmin = dirname(__DIR__) . '/uploads/blogs';
-    $uploadDirWeb = dirname(__DIR__, 2) . '/uploads/blogs';
-    if (!is_dir($uploadDirAdmin)) @mkdir($uploadDirAdmin, 0755, true);
-    if (!is_dir($uploadDirWeb)) @mkdir($uploadDirWeb, 0755, true);
-    $temporaryImage = tempnam(sys_get_temp_dir(), 'blog-import-remote-');
-    if ($temporaryImage === false) throw new RuntimeException('An image could not be prepared.');
-    try {
-        if (!function_exists('curl_init')) throw new RuntimeException('Remote image fetching requires cURL.');
-        $handle = fopen($temporaryImage, 'wb');
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_FILE => $handle, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_TIMEOUT => 20, CURLOPT_USERAGENT => 'BlogImporter/1.0', CURLOPT_HTTPHEADER => ['Accept: image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8'], CURLOPT_FAILONERROR => true, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2]);
-        $ok = curl_exec($ch) !== false;
-        $curlError = $ok ? '' : curl_error($ch);
-        // curl_close() is a no-op and deprecated on PHP 8.5+; releasing the handle is sufficient.
-        unset($ch); fclose($handle);
-        if (!$ok || !is_file($temporaryImage) || (int) filesize($temporaryImage) <= 0 || (int) filesize($temporaryImage) > BLOG_IMPORT_MAX_IMAGE_BYTES) throw new RuntimeException('Remote image could not be downloaded or is too large' . ($curlError !== '' ? ': ' . $curlError : '') . '.');
-        $validation = validate_blog_image_file($temporaryImage);
-        if (($validation['ok'] ?? false) !== true) throw new RuntimeException('Remote image failed validation.');
-        $extension = match ($validation['mime'] ?? '') { 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/avif' => 'avif', default => throw new RuntimeException('Remote image type is not supported.') };
-        $destinationName = substr((string) hash_file('sha256', $temporaryImage), 0, 32) . '.' . $extension;
-        foreach ([$uploadDirAdmin, $uploadDirWeb] as $directory) {
-            $destination = $directory . '/' . $destinationName;
-            if (is_file($destination) && (int) filesize($destination) === (int) filesize($temporaryImage)) continue;
-            if (!@copy($temporaryImage, $destination)) throw new RuntimeException('Remote image could not be stored.');
-            @chmod($destination, 0644);
-        }
-        return '/uploads/blogs/' . $destinationName;
-    } finally { @unlink($temporaryImage); }
-}
-
-function blog_import_restore_remote_image(string $url, array &$imageMap, string $jobId): void
-{
-    unset($jobId); // Remote images are content-addressed; the job id no longer affects the file name.
-    $imageMap[$url] = blog_import_localize_remote_image($url);
 }
 
 function blog_import_restore_image(ZipArchive $zip, string $name, array $manifest, array &$imageMap, string $jobId): void
@@ -82,7 +37,7 @@ function blog_import_restore_image(ZipArchive $zip, string $name, array $manifes
     if (!is_string($data) || strlen($data) === 0 || strlen($data) > BLOG_IMPORT_MAX_IMAGE_BYTES) {
         throw new RuntimeException('An image entry is too large or invalid.');
     }
-    $temporaryImage = tempnam(sys_get_temp_dir(), 'blog-import-image-');
+    $temporaryImage = tempnam(blog_import_private_temp_dir(), 'blog-import-image-');
     if ($temporaryImage === false || file_put_contents($temporaryImage, $data) === false) {
         throw new RuntimeException('An image could not be prepared.');
     }
@@ -115,7 +70,7 @@ function blog_import_restore_image(ZipArchive $zip, string $name, array $manifes
     $imageMap['/uploads/blogs/' . $basename] = '/uploads/blogs/' . $destinationName;
 }
 
-function blog_import_record(PDO $pdo, mixed $record, bool $isWordPress, array $imageMap): string
+function blog_import_record(PDO $pdo, mixed $record, bool $isWordPress, array $imageMap, ?string $targetId = null): string
 {
     if (is_array($record)) {
         if (isset($record['content_html']) && is_string($record['content_html']) && trim($record['content_html']) !== '' && empty($record['content'])) {
@@ -165,15 +120,18 @@ function blog_import_record(PDO $pdo, mixed $record, bool $isWordPress, array $i
     $existingStmt = $pdo->prepare('SELECT id FROM blog_posts WHERE slug = :slug LIMIT 1');
     $existingStmt->execute([':slug' => $slug]);
     $existingId = $existingStmt->fetchColumn();
-    if ($existingId !== false && (string) $existingId !== (string) ($record['id'] ?? $slug)) {
+    if ($existingId !== false && (string) $existingId !== (string) ($targetId ?? $record['id'] ?? $slug)) {
         return 'skipped';
     }
-    $normalized['id'] = $existingId !== false ? (string) $existingId : $slug;
+    $normalized['id'] = $targetId ?? ($existingId !== false ? (string) $existingId : $slug);
     blog_taxonomy_import_category($pdo, $normalized['category']);
     if ($isWordPress || !empty($record['wordpressTags'])) {
         $normalized['tagIds'] = [];
         foreach ($record['wordpressTags'] ?? [] as $tagName) {
             $tagSlug = normalize_slug($tagName);
+            if ($tagSlug === '' && $isWordPress && trim($tagName) !== '') {
+                $tagSlug = 'wordpress-' . substr(hash('sha256', $tagName), 0, 20);
+            }
             if ($tagSlug === '') continue;
             $tagStmt = $pdo->prepare('SELECT id FROM tags WHERE slug = ? OR name = ? COLLATE NOCASE');
             $tagStmt->execute([$tagSlug, mb_substr($tagName, 0, 80)]);
@@ -198,36 +156,37 @@ function blog_import_jobs_init(PDO $pdo): void
     $stmt = $pdo->query('SELECT id,state FROM blog_import_jobs WHERE expires_at < ' . time() . ' LIMIT 10');
     foreach ($stmt->fetchAll() as $row) {
         $state = json_decode($row['state'], true);
-        if (is_array($state)) blog_import_cleanup($state);
-        $delete = $pdo->prepare('DELETE FROM blog_import_jobs WHERE id=?');
-        $delete->execute([$row['id']]);
+        $delete = $pdo->prepare('DELETE FROM blog_import_jobs WHERE id=? AND expires_at<?');
+        $delete->execute([$row['id'], time()]);
+        if ($delete->rowCount() && is_array($state)) blog_import_cleanup($state);
     }
 }
 
 function blog_import_cleanup(array $state): void
 {
-    foreach (['posts.jsonl', 'source.zip'] as $file) @unlink($state['directory'] . '/' . $file);
-    @rmdir($state['directory']);
+    $dir = $state['directory'] ?? null;
+    if (!is_string($dir) || !preg_match('/^cms-blog-import-[a-f0-9]{48}$/D', basename($dir))
+        || is_link($dir) || realpath(dirname($dir)) !== realpath(sys_get_temp_dir())) return;
+    foreach (['posts.jsonl', 'source.zip'] as $file) @unlink($dir . '/' . $file);
+    @rmdir($dir);
 }
 
 function blog_import_start(PDO $pdo, string $source, bool|string $sourceType, string $owner): array
 {
-    blog_import_jobs_init($pdo);
     $format = is_string($sourceType) ? strtolower($sourceType) : ($sourceType ? 'xml' : 'zip');
-    $isWordPress = $format === 'xml';
+    if ($format === 'xml') {
+        require_once __DIR__ . '/blog-import-queue.php';
+        return blog_import_queue_stage($pdo, $source, $owner);
+    }
+    blog_import_jobs_init($pdo);
     $id = bin2hex(random_bytes(24));
-    $directory = sys_get_temp_dir() . '/cms-blog-import-' . $id;
+    $directory = blog_import_private_temp_dir() . '/cms-blog-import-' . $id;
     if (!mkdir($directory, 0700)) throw new RuntimeException('Could not prepare import storage.');
     $zip = null;
     $output = null;
     try {
         $images = [];
-        if ($format === 'xml') {
-            $xml = file_get_contents($source);
-            if ($xml === false) throw new RuntimeException('Could not read XML upload.');
-            $manifest = blog_wordpress_manifest($xml, true);
-            unset($xml);
-        } elseif ($format === 'json') {
+        if ($format === 'json') {
             $rawJson = file_get_contents($source);
             if ($rawJson === false) throw new RuntimeException('Could not read JSON upload.');
             $rawJson = preg_replace('/^\xEF\xBB\xBF/', '', $rawJson) ?? $rawJson;
@@ -280,8 +239,8 @@ function blog_import_start(PDO $pdo, string $source, bool|string $sourceType, st
         fclose($output);
         $output = null;
         $state = [
-            'jobId' => $id, 'directory' => $directory, 'wordpress' => $isWordPress,
-            'images' => $isWordPress ? ($manifest['images'] ?? []) : $images, 'imageSources' => $manifest['images'] ?? [], 'imageMap' => [],
+            'jobId' => $id, 'directory' => $directory, 'wordpress' => false,
+            'images' => $images, 'imageSources' => $manifest['images'] ?? [], 'imageMap' => [],
             'imageCursor' => 0, 'postCursor' => 0, 'postOffset' => 0, 'revision' => 0,
             'total' => count($manifest['blogs']), 'done' => false,
             'counts' => ['imported' => 0, 'updated' => 0, 'skipped' => (int) ($manifest['skipped'] ?? 0), 'failed' => 0, 'imagesRestored' => 0],
@@ -308,7 +267,6 @@ function blog_import_progress(array $state): array
         'imagesProcessed' => $state['imageCursor'], 'imagesTotal' => count($state['images']),
         'counts' => $state['counts'],
         'logs' => array_slice($state['logs'] ?? [], -20),
-        'message' => $state['wordpress'] ? 'Fetching featured and inline images from the WordPress source. Private, password-protected, and pending posts become drafts.' : '',
     ];
 }
 
@@ -325,27 +283,25 @@ function blog_import_batch(PDO $pdo, string $id, string $owner, int $revision): 
         $json = $stmt->fetchColumn();
         if ($json === false) throw new InvalidArgumentException('Import expired or is unavailable. Please select the file again.');
         $state = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        if (!empty($state['wordpress'])) throw new InvalidArgumentException('Please upload this WordPress export again to use the background queue.');
         // A retried request returns its committed progress without repeating the batch.
         if ($state['done'] || $revision !== $state['revision']) {
             $pdo->commit();
             return blog_import_progress($state);
         }
         if ($state['imageCursor'] < count($state['images'])) {
-            if (!$state['wordpress']) {
-                $zip = new ZipArchive();
-                if ($zip->open($state['directory'] . '/source.zip') !== true) throw new RuntimeException('Staged ZIP is unavailable. Please select the file again.');
-            }
+            $zip = new ZipArchive();
+            if ($zip->open($state['directory'] . '/source.zip') !== true) throw new RuntimeException('Staged ZIP is unavailable. Please select the file again.');
             for ($i = 0; $i < BLOG_IMPORT_BATCH_IMAGES && $state['imageCursor'] < count($state['images']); $i++) {
                 $imageSource = (string) $state['images'][$state['imageCursor']];
-                blog_import_log($state, 'downloading', 'Downloading image ' . ($state['imageCursor'] + 1) . ' of ' . count($state['images']) . '.', $state['wordpress'] ? $imageSource : null);
+                blog_import_log($state, 'downloading', 'Downloading image ' . ($state['imageCursor'] + 1) . ' of ' . count($state['images']) . '.');
                 try {
-                    if ($state['wordpress']) blog_import_restore_remote_image($imageSource, $state['imageMap'], $state['jobId']);
-                    else blog_import_restore_image($zip, $imageSource, ['images' => $state['imageSources']], $state['imageMap'], $state['jobId']);
+                    blog_import_restore_image($zip, $imageSource, ['images' => $state['imageSources']], $state['imageMap'], $state['jobId']);
                     $state['counts']['imagesRestored']++;
-                    blog_import_log($state, 'completed', 'Image uploaded and mapped locally.', $state['wordpress'] ? $imageSource : null);
+                    blog_import_log($state, 'completed', 'Image uploaded and mapped locally.');
                 } catch (Throwable $error) {
                     $state['counts']['imageFailures'] = ($state['counts']['imageFailures'] ?? 0) + 1;
-                    blog_import_log($state, 'failed', $error->getMessage(), $state['wordpress'] ? $imageSource : null);
+                    blog_import_log($state, 'failed', $error->getMessage());
                 }
                 $state['imageCursor']++;
                 if (microtime(true) - $started >= BLOG_IMPORT_BATCH_SECONDS) break;
@@ -364,7 +320,7 @@ function blog_import_batch(PDO $pdo, string $id, string $owner, int $revision): 
                     // A bad record does not roll back other posts in this batch.
                     $pdo->exec('SAVEPOINT blog_import_record');
                     try {
-                        $outcome = blog_import_record($pdo, $record, $state['wordpress'], $state['imageMap']);
+                        $outcome = blog_import_record($pdo, $record, false, $state['imageMap']);
                     } catch (InvalidArgumentException $error) {
                         $pdo->exec('ROLLBACK TO SAVEPOINT blog_import_record');
                         $outcome = 'failed';

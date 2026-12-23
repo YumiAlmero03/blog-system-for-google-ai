@@ -65,6 +65,8 @@ function blogs_mysql_schema(PDO $pdo): void
         $pdo->exec('CREATE TABLE IF NOT EXISTS blog_import_jobs (
             id VARCHAR(48) PRIMARY KEY, owner TEXT NOT NULL, state LONGTEXT NOT NULL, expires_at BIGINT NOT NULL
         )' . $options);
+        require_once __DIR__ . '/blog-import-schema.php';
+        blog_import_queue_init($pdo);
 
         blog_settings_seed($pdo);
         $stmt = $pdo->prepare('INSERT IGNORE INTO blog_categories(id,name,slug,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?)');

@@ -13,7 +13,9 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 $directory = sys_get_temp_dir() . '/test-blog-batches-' . bin2hex(random_bytes(6));
 mkdir($directory, 0700);
+putenv('DB_TYPE=sqlite');
 putenv('APP_STORAGE_DIR=' . $directory);
+putenv('BLOG_SITEMAP_OUTPUT_DIR=' . $directory);
 putenv('SITE_BASE_URL=https://example.test');
 require_once __DIR__ . '/../includes/blog-import-batches.php';
 function batch_check(bool $ok, string $message): void { if (!$ok) throw new RuntimeException($message); }
@@ -71,10 +73,23 @@ try {
     batch_check($images['counts']['imagesRestored'] === 4 && $images['counts']['imported'] === 1, 'All ZIP images and post restored');
     $imagePost = $pdo->query("SELECT content,featured_image FROM blog_posts WHERE id='image-post'")->fetch();
     batch_check(str_contains($imagePost['content'], $imagePost['featured_image']) && $imagePost['featured_image'] !== '/uploads/blogs/image-0.png', 'Post uses restored image mapping');
+    $jsonFile = $directory . '/posts.json';
+    $article = ['slug'=>'json-post', 'title'=>'Article', 'content_html'=>'<p>JSON <strong>content</strong></p>', 'status'=>'draft', 'tags'=>['News']];
+    foreach ([$article, [$article], ['blogs'=>[$article]]] as $format) {
+        file_put_contents($jsonFile, json_encode($format));
+        $job = blog_import_start($pdo, $jsonFile, 'json', 'owner');
+        while (!$job['done']) $job = blog_import_batch($pdo, $job['jobId'], 'owner', $job['revision']);
+        batch_check($job['counts']['imported'] + $job['counts']['updated'] === 1, 'JSON single, array and envelope');
+    }
+    batch_check($pdo->query("SELECT content FROM blog_posts WHERE slug='json-post'")->fetchColumn() === 'JSON **content**', 'JSON HTML conversion');
+    batch_check(!app_db_has_table($pdo, 'blog_import_items'), 'No parallel XML queue for ZIP or JSON');
     if (isset($argv[1])) {
+        require_once __DIR__ . '/../includes/blog-import-worker.php';
         $wp = blog_import_start($pdo, $argv[1], true, 'owner');
-        while (!$wp['done']) $wp = blog_import_batch($pdo, $wp['jobId'], 'owner', $wp['revision']);
-        batch_check($wp['counts']['imported'] === 3 && $wp['counts']['failed'] === 0, 'Provided WordPress file imports through batches');
+        batch_check($wp['stats']['queued'] === 3, 'Provided WordPress file stages three posts');
+        while (blog_import_queue_process($pdo, 1, static fn() => throw new RuntimeException('Offline fixture'))) {}
+        $view = blog_import_queue_view($pdo, 'owner', $wp['jobId']);
+        batch_check($view['stats']['completed'] === 3 && $view['stats']['failed'] === 0, 'Provided WordPress file imports through CLI queue');
         batch_check((int) $pdo->query('SELECT COUNT(*) FROM blog_post_tags')->fetchColumn() > 0, 'WordPress tags persisted');
     }
     echo "Batch import tests passed.\n";

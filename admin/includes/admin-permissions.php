@@ -56,6 +56,7 @@ function auth_rate_limit(): void
     $path = app_route_path($_SERVER['SCRIPT_NAME'] ?? '');
     $write = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';
     $readPosts = ['/admin/blog-list.php','/admin/blog-edit.php','/admin/blog-category-list.php','/admin/blog-tag-list.php'];
+    if ($path === '/admin/blog-import.php' && ($_POST['queue_action'] ?? '') === 'list') $write = false;
     $group = $write && !in_array($path,$readPosts,true) ? 'write' : 'read';
     $limit = $group === 'write' ? 30 : 120;
     if ($path === '/api/chat-session.php') $group = $write ? 'chat-send' : 'chat-poll';

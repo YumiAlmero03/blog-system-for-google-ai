@@ -202,6 +202,26 @@ $blogCategoryOptions = blog_categories_all();
     }
     .notice.ok { display: block; background: #e9f8ef; color: #0d6630; border: 1px solid #9bd5af; }
     .notice.error { display: block; background: #fff1f1; color: var(--danger); border: 1px solid #e5aaaa; }
+    .import-queue { border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 18px; padding: 14px; }
+    .import-queue summary { cursor: pointer; color: var(--brand-dark); font-weight: 700; }
+    .import-queue summary span, .import-queue small { color: var(--text-muted); font-size: .82rem; font-weight: 400; }
+    .import-queue summary span { margin-left: 8px; }
+    .import-queue .queue-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+    .import-queue .queue-line select { max-width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 6px; }
+    .queue-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); margin: 14px 0; gap: 8px; }
+    .queue-metrics div { background: var(--surface-soft); padding: 10px; border-radius: 6px; }
+    .queue-metrics dt { font-size: .79rem; color: var(--text-muted); }
+    .queue-metrics dd { margin: 4px 0 0; font-size: 1.2rem; font-weight: 700; }
+    .import-queue .blog-table-wrap { max-height: 400px; }
+    .import-queue th { position: sticky; top: 0; }
+    .import-queue td { max-width: 240px; overflow-wrap: anywhere; }
+    .import-queue progress { width: 80px; accent-color: var(--brand); }
+    .import-queue .queue-error, #queue-error { color: var(--danger); }
+    .import-queue .queue-state { font-weight: 700; color: var(--text-muted); }
+    .queue-state.completed { color: #097044; }
+    .queue-state.processing, .queue-state.uploading_images { color: #1461a3; }
+    .queue-state.warnings { color: #925400; }
+    .queue-state.failed { color: var(--danger); }
     @media (max-width: 760px) {
       .admin-header {
         align-items: flex-start;
@@ -229,7 +249,7 @@ $blogCategoryOptions = blog_categories_all();
       }
     }
   </style>
-  <script src="<?= h(app_url('/admin/blog-import.js')) ?>"></script>
+  <script src="<?= h(app_url('/admin/blog-import.js?v=2')) ?>"></script>
 </head>
 <body>
   <div class="page-shell">
@@ -246,12 +266,39 @@ $blogCategoryOptions = blog_categories_all();
         </div>
 
         <input type="hidden" id="csrf-token" value="<?= h(csrf_token()) ?>">
-        <input type="file" id="blog-import-file" accept=".zip,.xml,.json,application/zip,application/xml,text/xml,application/json" hidden>
         <div id="notice" class="notice" role="status"></div>
+        <?php if (auth_can('admin')): ?>
+        <input type="file" id="blog-import-file" accept=".zip,.xml,.json,application/zip,application/xml,text/xml,application/json" hidden>
         <div class="admin-actions" style="justify-content:flex-start; margin-bottom:12px;">
           <a href="<?= h(app_url('/admin/blog-export.php')) ?>" class="btn btn-secondary btn-sm">Download Blogs</a>
           <button type="button" id="blog-import-btn" class="btn btn-secondary btn-sm">Import Blogs</button>
         </div>
+        <details class="import-queue" id="import-queue-panel" open hidden>
+          <summary>WordPress imports <span id="queue-summary" role="status"></span></summary>
+          <div class="queue-line">
+            <select id="queue-history" aria-label="Import history"></select>
+            <small id="queue-note"></small>
+          </div>
+          <dl class="queue-metrics" id="queue-metrics"></dl>
+          <div id="queue-actions" class="queue-line">
+            <?php foreach (['start'=>'Start Queue','pause'=>'Pause Queue','resume'=>'Resume Queue','retry_failed'=>'Retry Failed','cancel'=>'Cancel Pending','list'=>'Refresh Status'] as $action=>$label): ?>
+              <button type="button" class="btn btn-secondary btn-sm" data-queue-action="<?= h($action) ?>"><?= h($label) ?></button>
+            <?php endforeach; ?>
+          </div>
+          <p id="queue-error" role="alert"></p>
+          <div class="blog-table-wrap">
+            <table class="blog-table" aria-label="Imported WordPress posts">
+              <thead><tr><th>Number</th><th>Blog Title</th><th>Slug</th><th>Status</th><th>Images</th><th>Progress</th><th>Error</th><th>Actions</th></tr></thead>
+              <tbody id="queue-rows"></tbody>
+            </table>
+          </div>
+          <div class="queue-line">
+            <button type="button" class="btn btn-secondary btn-sm" id="queue-prev">Previous</button>
+            <small id="queue-page"></small>
+            <button type="button" class="btn btn-secondary btn-sm" id="queue-next">Next</button>
+          </div>
+        </details>
+        <?php endif; ?>
         <div class="blog-list-tools">
           <select id="blog-category-filter" class="blog-search-input" aria-label="Filter by category">
             <option value="">All categories</option>
@@ -308,8 +355,6 @@ $blogCategoryOptions = blog_categories_all();
       const searchInput = document.getElementById('blog-search');
       const clearSearchBtn = document.getElementById('blog-search-clear');
       const searchStatus = document.getElementById('blog-search-status');
-      const importButton = document.getElementById('blog-import-btn');
-      const importFile = document.getElementById('blog-import-file');
       const params = new URLSearchParams(window.location.search);
       let blogs = [];
       let currentPage = Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1);
@@ -829,32 +874,9 @@ $blogCategoryOptions = blog_categories_all();
         searchInput.focus();
       });
 
-      importButton.addEventListener('click', () => importFile.click());
-      importFile.addEventListener('change', async () => {
-        const file = importFile.files && importFile.files[0];
-        if (!file) return;
-        if (!/\.(zip|xml)$/i.test(file.name) || file.size <= 0 || file.size > 100 * 1024 * 1024) {
-          showNotice('Select a blog export ZIP or WordPress XML file up to 100 MB.', 'error');
-          importFile.value = '';
-          return;
-        }
-        importButton.disabled = true;
-        showNotice('Importing blogs...', 'ok');
-        try {
-          const result = await window.runBlogImport({
-            file, getCsrf: () => csrfToken, updateCsrf, parseJsonResponse,
-            endpoint: adminBaseUrl + 'blog-import.php',
-            onProgress: (message) => showNotice(message, 'ok'),
-          });
-          const counts = result.counts || {};
-          showNotice(`Imported: ${Number(counts.imported || 0)} · Updated: ${Number(counts.updated || 0)} · Skipped: ${Number(counts.skipped || 0)} · Images restored: ${Number(counts.imagesRestored || 0)} · Failed: ${Number(counts.failed || 0)}${result.message ? ' · ' + result.message : ''}`, 'ok');
-          await loadBlogs();
-        } catch (error) {
-          showNotice(error.message || 'Blog import failed.', 'error');
-        } finally {
-          importButton.disabled = false;
-          importFile.value = '';
-        }
+      window.mountBlogImport({
+        adminBaseUrl, getCsrf: () => csrfToken, updateCsrf, parseJsonResponse, escapeHtml, showNotice,
+        onComplete: () => loadBlogs().catch((error) => showNotice(error.message, 'error')),
       });
 
       prevPageBtn.addEventListener('click', async () => {
