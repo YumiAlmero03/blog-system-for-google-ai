@@ -11,32 +11,34 @@ function blog_h(mixed $value): string
 
 function blog_render_inline_markdown(string $text): string
 {
-  // Protect complete image markup from the later link/emphasis replacements.
-  $images = [];
-  $prefix = '@@BLOG_IMAGE_' . bin2hex(random_bytes(8)) . '_';
+  // Keep Markdown characters in URLs and image attributes out of later replacements.
+  $fragments = [];
+  $prefix = '@@BLOG_INLINE_' . bin2hex(random_bytes(8)) . '_';
   $url = '(?:https?:\/\/[^)\s<>]+|\/[^)\s<>]*)';
   $image = static function (string $src, string $alt): string {
     return '<img src="' . $src . '" alt="' . $alt . '" width="1200" height="675" loading="lazy" decoding="async">';
   };
-  $store = static function (string $html) use (&$images, $prefix): string {
-    $token = $prefix . count($images) . '@@';
-    $images[$token] = $html;
+  $store = static function (string $html) use (&$fragments, $prefix): string {
+    $token = $prefix . count($fragments) . '@@';
+    $fragments[$token] = $html;
     return $token;
+  };
+  $emphasis = static function (string $value): string {
+    $value = preg_replace('/\*\*((?:[^*]|\*[^*]+\*)+)\*\*/', '<strong>$1</strong>', $value) ?? $value;
+    $value = preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $value) ?? $value;
+    return preg_replace('/`([^`]+)`/', '<code>$1</code>', $value) ?? $value;
   };
   $text = preg_replace_callback('/\[!\[([^\]]*)\]\((' . $url . ')\)\]\((' . $url . ')\)(\{nofollow\})?/i', static function (array $matches) use ($image, $store): string {
     $rel = !empty($matches[4]) ? ' rel="noopener noreferrer nofollow"' : '';
     return $store('<a href="' . $matches[3] . '" target="_blank"' . $rel . '>' . $image($matches[2], $matches[1]) . '</a>');
   }, $text) ?? $text;
   $text = preg_replace_callback('/!\[([^\]]*)\]\((' . $url . ')\)/i', static fn(array $matches): string => $store($image($matches[2], $matches[1])), $text) ?? $text;
-  $text = preg_replace_callback('/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/', static function (array $matches): string {
+  $text = preg_replace_callback('/\[([^\]]+)\]\((' . $url . ')\)(\{nofollow\})?/i', static function (array $matches) use ($store, $emphasis): string {
     $rel = !empty($matches[3]) ? ' rel="noopener noreferrer nofollow"' : '';
-    return '<a href="' . $matches[2] . '" target="_blank"' . $rel . '>' . $matches[1] . '</a>';
+    return $store('<a href="' . $matches[2] . '" target="_blank"' . $rel . '>' . $emphasis($matches[1]) . '</a>');
   }, $text) ?? $text;
-  $text = preg_replace('/\*\*([^*]+)\*\*/', '<strong>$1</strong>', $text) ?? $text;
-  $text = preg_replace('/\*([^*]+)\*/', '<em>$1</em>', $text) ?? $text;
-  $text = preg_replace('/`([^`]+)`/', '<code>$1</code>', $text) ?? $text;
 
-  return strtr($text, $images);
+  return strtr($emphasis($text), $fragments);
 }
 
 function blog_parse_faq_items(string $content): array
@@ -284,7 +286,8 @@ function blog_render_table_block(string $content): string
       continue;
     }
     if (str_contains($line, '|')) {
-      $line = trim($line, '| ');
+      // Only the outer separators are optional. Adjacent pipes enclose empty cells.
+      $line = preg_replace('/^\||(?<!\\\\)\|$/', '', $line) ?? $line;
       $rows[] = array_map(static fn(string $cell): string => trim(str_replace('\\|', '|', $cell)), preg_split('/(?<!\\\\)\|/', $line) ?: []);
     }
   }

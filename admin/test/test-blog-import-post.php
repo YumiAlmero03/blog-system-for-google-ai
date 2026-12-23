@@ -297,6 +297,19 @@ try {
     import_check(!empty($renderedPost['faq_schema']), 'Rendered content generates faq_schema');
     import_check(count($renderedPost['faq_schema']['mainEntity'] ?? []) === 2, 'faq_schema contains 2 questions');
 
+    $tableHtml = blog_render_markdown(<<<'MARKDOWN'
+:::table
+headings: true
+| **Team** stats | *Score* | Notes | Link |
+|  | [***A & B***](https://scores.test/?a=1&b=2){nofollow} | Stats \| picks |  |
+| Scores | 42 | [**See *this* guide**](/guide/*all*) |  |
+:::
+MARKDOWN);
+    import_check(str_contains($tableHtml, '<th><strong>Team</strong> stats</th><th><em>Score</em></th>'), 'Headers keep inline formatting');
+    import_check(str_contains($tableHtml, '<td></td><td><a href="https://scores.test/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer nofollow"><strong><em>A &amp; B</em></strong></a></td>'), 'A formatted link keeps its position, URL and nofollow setting');
+    import_check(str_contains($tableHtml, '<a href="/guide/*all*" target="_blank"><strong>See <em>this</em> guide</strong></a>'), 'Mixed emphasis applies only to visible link text');
+    import_check(str_contains($tableHtml, '<td>Stats | picks</td><td></td></tr>'), 'Literal pipes and a final empty cell are preserved');
+
     // 11. Test importing Markdown FAQ conversion fallback
     $mdFaqJson = json_encode([
         'schema_version' => 1,

@@ -860,19 +860,23 @@ $writerOptions = writer_options();
     .editor-table th {
       background: var(--surface-soft);
     }
-    .editor-table textarea {
+    .editor-table-cell {
       display: block;
       width: 100%;
       min-height: 46px;
       padding: 9px 10px;
-      border: 0;
-      background: transparent;
       color: var(--text);
-      font: inherit;
+      overflow-wrap: anywhere;
       line-height: 1.45;
-      resize: vertical;
+      text-align: left;
     }
-    .editor-table textarea:focus {
+    .editor-table-cell[contenteditable] {
+      cursor: text;
+      user-select: text;
+      font-weight: 400;
+    }
+    .editor-table-cell a { color: var(--brand); text-decoration: underline; }
+    .editor-table-cell:focus {
       outline: 2px solid #3858e9;
       outline-offset: -2px;
     }
@@ -3046,7 +3050,7 @@ $writerOptions = writer_options();
             return false;
           })
           .map((line) => {
-            const clean = line.replace(/^\|/, '').replace(/\|$/, '');
+            const clean = line.replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
             return clean.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
           })
           .filter((row) => row.length);
@@ -3057,49 +3061,35 @@ $writerOptions = writer_options();
         return Array.from({ length: Math.max(1, rows) }, () => Array.from({ length: Math.max(1, cols) }, () => ''));
       }
 
-      function renderTableBlock(table) {
+      function renderTableCell(value, preview = false) {
+        const editable = preview ? '' : ' contenteditable="true" tabindex="0" role="textbox" aria-label="Table cell" draggable="false"';
+        return `<div class="editor-table-cell"${editable}>${renderInlineMarkdown(escapeHtml(value))}</div>`;
+      }
+
+      function renderTableBlock(table, preview = false) {
         const normalizedRows = Array.isArray(table) ? table : (Array.isArray(table?.rows) ? table.rows : createEmptyTableRows(2, 2));
         const hasHeadings = !Array.isArray(table) && Boolean(table?.headings);
         const maxCols = Math.max(1, ...normalizedRows.map((row) => Array.isArray(row) ? row.length : 0));
         const body = normalizedRows.map((row, rowIndex) => {
           const cells = Array.from({ length: maxCols }, (_, index) => Array.isArray(row) ? (row[index] || '') : '');
           const tag = hasHeadings && rowIndex === 0 ? 'th' : 'td';
-          return `<tr>${cells.map((cell) => `<${tag}><textarea rows="2" aria-label="Table cell" draggable="false">${escapeHtml(cell)}</textarea></${tag}>`).join('')}</tr>`;
+          return `<tr>${cells.map((cell) => `<${tag}>${renderTableCell(cell, preview)}</${tag}>`).join('')}</tr>`;
         }).join('');
+        if (preview) return `<div class="editor-table-wrap"><table class="editor-table"><tbody>${body}</tbody></table></div>`;
         return `<section class="editor-block editor-table-block" data-block-type="table" data-table-headings="${hasHeadings ? 'true' : 'false'}" draggable="true"><div class="editor-table-actions" contenteditable="false"><button type="button" data-table-add-row>Add Row</button><button type="button" data-table-remove-row>Remove Row</button><button type="button" data-table-add-col>Add Column</button><button type="button" data-table-remove-col>Remove Column</button><button type="button" data-table-toggle-headings class="${hasHeadings ? 'is-active' : ''}">Styled Headings</button></div><div class="editor-table-wrap" contenteditable="false"><table class="editor-table"><tbody>${body}</tbody></table></div></section>`;
       }
 
       function parseHtmlTableToRows(tableHtml) {
-        const rows = [];
-        let headings = false;
-        const trMatches = tableHtml.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
-        trMatches.forEach((trHtml, index) => {
-          const cells = [];
-          let isHeader = false;
-          const cellMatches = trHtml.match(/<(th|td)[^>]*>([\s\S]*?)<\/\1>/gi) || [];
-          cellMatches.forEach((cellHtml) => {
-            if (/^<th/i.test(cellHtml)) isHeader = true;
-            const text = cellHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-            cells.push(text);
-          });
-          if (cells.length) {
-            if (index === 0 && isHeader) headings = true;
-            rows.push(cells);
-          }
-        });
-        return rows.length ? { rows, headings } : null;
+        const template = document.createElement('template');
+        template.innerHTML = tableHtml;
+        return tableRowsFromNode(template.content.querySelector('table'));
       }
 
       function parseGfmTableToRows(gfmText) {
         const lines = gfmText.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
         if (lines.length < 2) return null;
         if (!/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(lines[1])) return null;
-        const header = lines[0].replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
-        const rows = [header];
-        for (let i = 2; i < lines.length; i++) {
-          const row = lines[i].replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
-          rows.push(row);
-        }
+        const { rows } = normalizeTableRows([lines[0], ...lines.slice(2)].join('\n'));
         return { rows, headings: true };
       }
 
@@ -3213,6 +3203,26 @@ $writerOptions = writer_options();
         return `<iframe title="Custom code preview" sandbox="allow-scripts" srcdoc="${escapeHtml(documentHtml)}" style="width:100%;min-height:320px;border:0;"></iframe>`;
       }
 
+      // Input is already HTML-escaped. Table cells use the same inline syntax as paragraphs.
+      function renderInlineMarkdown(html) {
+        // Keep Markdown characters in URLs and image attributes out of later replacements.
+        const fragments = [];
+        const store = value => `<inline-${fragments.push(value) - 1}>`;
+        const emphasis = value => value
+          .replace(/\*\*((?:[^*]|\*[^*]+\*)+)\*\*/g, '<strong>$1</strong>')
+          .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+          .replace(/`([^`]+)`/g, '<code>$1</code>');
+        const image = (alt, src) => `<img src="${src}" alt="${alt}" draggable="true">`;
+        const link = (text, href, nofollow) => `<a href="${href}" target="_blank"${nofollow ? ' rel="noopener noreferrer nofollow"' : ''}>${text}</a>`;
+        html = html.replace(/\[!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)\]\((https?:\/\/[^)\s<>]+|\/(?!\/)[^)\s<>]*)\)(\{nofollow\})?/gi,
+          (_, alt, src, href, nofollow) => store(link(image(alt, src), href, nofollow)));
+        html = html.replace(/!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)/gi,
+          (_, alt, src) => store(image(alt, src)));
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s<>]+|\/(?!\/)[^)\s<>]*)\)(\{nofollow\})?/gi,
+          (_, text, href, nofollow) => store(link(emphasis(text), href, nofollow)));
+        return emphasis(html).replace(/<inline-(\d+)>/g, (_, index) => fragments[index]);
+      }
+
       function parseMarkdown(markdown, preview = false) {
         const customCodeBlocks = [];
         const tableBlocks = [];
@@ -3224,6 +3234,12 @@ $writerOptions = writer_options();
           const token = `@@CUSTOM_CODE_BLOCK_${customCodeBlocks.length}@@`;
           const code = splitCustomCode(content);
           customCodeBlocks.push(preview ? renderCustomCodePreview(code) : renderCustomCodeBlock(code));
+          return '\n\n' + token + '\n\n';
+        });
+        // Extract native tables before escaping text, so each cell is escaped exactly once.
+        source = source.replace(/^:::table[ \t]*\n([\s\S]*?)^:::[ \t]*$/gm, (match, content) => {
+          const token = `@@TABLE_BLOCK_${tableBlocks.length}@@`;
+          tableBlocks.push(renderTableBlock(normalizeTableRows(content), preview));
           return '\n\n' + token + '\n\n';
         });
         source = source.replace(/:::faq\s*\n?([\s\S]*?)\n?:::/g, (match, content) => {
@@ -3257,14 +3273,14 @@ $writerOptions = writer_options();
           const parsed = parseHtmlTableToRows(match);
           if (!parsed) return match;
           const token = `@@TABLE_BLOCK_${tableBlocks.length}@@`;
-          tableBlocks.push(renderTableBlock(parsed));
+          tableBlocks.push(renderTableBlock(parsed, preview));
           return '\n\n' + token + '\n\n';
         });
         source = source.replace(/(?:^|\n)((?:\|?[^\n|]+\|)+[^\n|]+\|?\r?\n\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?(?:\r?\n(?:\|?[^\n|]+\|)+[^\n|]+\|?)*)(?=\n|$)/g, (match, tableText) => {
           const parsed = parseGfmTableToRows(tableText);
           if (!parsed) return match;
           const token = `@@TABLE_BLOCK_${tableBlocks.length}@@`;
-          tableBlocks.push(renderTableBlock(parsed));
+          tableBlocks.push(renderTableBlock(parsed, preview));
           return '\n\n' + token + '\n\n';
         });
         source = source.replace(/\[!([^\]\n]+?)\((https?:\/\/[^)\s<>]+|\/uploads\/blogs\/[a-zA-Z0-9._/-]+)\)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, alt, src, href, nofollow) => `[![${alt}](${src})](${href})${nofollow || ''}`);
@@ -3272,11 +3288,6 @@ $writerOptions = writer_options();
         html = html.replace(/:::button\s*\n?([\s\S]*?)\n?:::/g, (match, content) => {
           const token = `@@BUTTON_BLOCK_${buttonBlocks.length}@@`;
           buttonBlocks.push(renderButtonBlock(normalizeButtonBlock(content)));
-          return token;
-        });
-        html = html.replace(/:::table\s*\n?([\s\S]*?)\n?:::/g, (match, content) => {
-          const token = `@@TABLE_BLOCK_${tableBlocks.length}@@`;
-          tableBlocks.push(renderTableBlock(normalizeTableRows(content)));
           return token;
         });
         html = html.replace(/:::slot-demo\s*\n?([\s\S]*?)\n?:::/g, (match, content) => {
@@ -3289,12 +3300,7 @@ $writerOptions = writer_options();
         html = html.replace(/^## (.*)$/gim, '<h2>$1</h2>');
         html = html.replace(/^# (.*)$/gim, '<h1>$1</h1>');
         html = html.replace(/^&gt; (.*)$/gim, '<blockquote>$1</blockquote>');
-        html = html.replace(/\[!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, alt, src, href, nofollow) => `<a href="${href}" target="_blank"${nofollow ? ' rel="noopener noreferrer nofollow"' : ''}><img src="${src}" alt="${alt}" draggable="true"></a>`);
-        html = html.replace(/!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)/g, '<img src="$2" alt="$1" draggable="true">');
-        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (match, text, href, nofollow) => `<a href="${href}" target="_blank"${nofollow ? ' rel="noopener noreferrer nofollow"' : ''}>${text}</a>`);
-        html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-        html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+        html = renderInlineMarkdown(html);
 
         return html
           .split(/\n\s*\n/)
@@ -3336,6 +3342,15 @@ $writerOptions = writer_options();
           return '';
         }
 
+        if (node.classList && node.classList.contains('editor-table-block')) {
+          const headings = node.dataset.tableHeadings === 'true' ? 'headings: true\n' : '';
+          const rows = Array.from(node.querySelectorAll('tbody tr')).map((row) => {
+            const cells = Array.from(row.cells).map((cell) => tableCellMarkdown(cell).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim());
+            return '| ' + cells.join(' | ') + ' |';
+          }).join('\n');
+          return `:::table\n${headings}${rows}\n:::\n\n`;
+        }
+
         const tag = node.tagName.toLowerCase();
         const children = Array.from(node.childNodes).map(nodeToMarkdown).join('');
 
@@ -3354,15 +3369,6 @@ $writerOptions = writer_options();
         if (node.classList && node.classList.contains('editor-button-block')) {
           const b = buttonFields(node);
           return `:::button\nlabel: ${b.label}\nurl: ${b.url}\nstyle: ${b.style}\nalign: ${b.align}\nnew_tab: ${b.new_tab}\nnofollow: ${b.nofollow}\n:::\n\n`;
-        }
-
-        if (node.classList && node.classList.contains('editor-table-block')) {
-          const headings = node.dataset.tableHeadings === 'true' ? 'headings: true\n' : '';
-          const rows = Array.from(node.querySelectorAll('tbody tr')).map((row) => {
-            const cells = Array.from(row.querySelectorAll('textarea')).map((cell) => String(cell.value || '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim());
-            return '| ' + cells.join(' | ') + ' |';
-          }).join('\n');
-          return `:::table\n${headings}${rows}\n:::\n\n`;
         }
 
         if (node.classList && node.classList.contains('editor-custom-code-block')) {
@@ -3506,6 +3512,7 @@ $writerOptions = writer_options();
           ensureTrailingEditableParagraphAfterBlock(block);
         });
         wysiwygEditor.querySelectorAll('img').forEach((image) => {
+          if (image.closest('.editor-table-cell')) return;
           image.draggable = true;
           const block = image.closest('p,div,figure') || image;
           block.classList.add('editor-block');
@@ -3677,11 +3684,13 @@ $writerOptions = writer_options();
       }
 
       function restoreEditorSelection() {
-        if (!savedEditorRange) return;
+        if (!savedEditorRange || !wysiwygEditor.contains(savedEditorRange.commonAncestorContainer)) return;
+        const range = savedEditorRange.cloneRange();
+        const cell = closestElement(range.startContainer)?.closest('.editor-table-cell');
+        (cell || wysiwygEditor).focus({ preventScroll: true });
         const selection = window.getSelection();
         selection.removeAllRanges();
-        selection.addRange(savedEditorRange.cloneRange());
-        wysiwygEditor.focus({ preventScroll: true });
+        selection.addRange(range);
       }
 
       function currentEditorSelectionRange() {
@@ -3708,8 +3717,8 @@ $writerOptions = writer_options();
 
       function normalizeLinkUrl(value) {
         const url = String(value || '').trim();
-        if (!url) return '';
-        if (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url)) return url;
+        if (!url || /[\s<>"\\]/.test(url)) return '';
+        if (/^https?:\/\/[^/?#]/i.test(url) || /^\/(?!\/)/.test(url)) return url;
         return '';
       }
 
@@ -3744,6 +3753,12 @@ $writerOptions = writer_options();
           const endLink = end ? end.closest('a') : null;
           const link = startLink || endLink;
           if (link && wysiwygEditor.contains(link)) return link;
+          // Select All in a cell puts both range endpoints on the editing host.
+          const cell = closestElement(range.commonAncestorContainer)?.closest('.editor-table-cell');
+          if (cell && !range.collapsed) {
+            const links = Array.from(cell.querySelectorAll('a')).filter(anchor => range.intersectsNode(anchor));
+            if (links.length === 1 && range.toString().trim() === links[0].textContent.trim()) return links[0];
+          }
         }
         if (savedEditorRange) {
           const savedStart = closestElement(savedEditorRange.startContainer);
@@ -4161,47 +4176,43 @@ $writerOptions = writer_options();
         return insertEditorBlock(block);
       }
 
-      function inlineMarkdownFromPasteNode(node) {
-        if (!node) return '';
+      // Convert only supported inline styles. Discard clipboard HTML attributes
+      // and keep a cell on one line so it can't introduce another row or block.
+      function tableCellMarkdown(node) {
         if (node.nodeType === Node.TEXT_NODE) return node.textContent || '';
-        if (node.nodeType !== Node.ELEMENT_NODE) return '';
-
-        const tag = node.tagName.toLowerCase();
-        const children = Array.from(node.childNodes).map((child) => inlineMarkdownFromPasteNode(child)).join('');
-        if (tag === 'br') return '\n';
-        if (tag === 'strong' || tag === 'b') return `**${children}**`;
-        if (tag === 'em' || tag === 'i') return `*${children}*`;
+        if (![Node.ELEMENT_NODE, Node.DOCUMENT_FRAGMENT_NODE].includes(node.nodeType)) return '';
+        const tag = node.tagName?.toLowerCase();
+        if (['script', 'style', 'noscript', 'template', 'object', 'iframe', 'svg', 'form'].includes(tag)) return '';
+        if (tag === 'br') return ' ';
+        if (tag === 'img') return nodeToMarkdown(node);
+        let text = Array.from(node.childNodes, tableCellMarkdown).join('');
+        if (!text) return '';
+        if (tag === 'code') return '`' + text + '`';
         if (tag === 'a') {
-          const href = normalizeLinkUrl(node.getAttribute('href') || '');
-          if (!href) return children;
-          return `[${children || href}](${href})`;
+          const href = normalizeLinkUrl(node.getAttribute('href')).replace(/\(/g, '%28').replace(/\)/g, '%29');
+          if (href) text = '[' + text + '](' + href + ')' + linkMarkdownSuffix(linkHasNofollow(node));
         }
-        if (tag === 'span' || tag === 'font' || tag === 'u') return children;
-        return children;
+        if (tag === 'em' || tag === 'i' || node.style?.fontStyle === 'italic') text = '*' + text + '*';
+        if (tag === 'strong' || tag === 'b' || /^(bold|[6-9]00)$/.test(node.style?.fontWeight)) text = '**' + text + '**';
+        return ['p', 'li', 'div'].includes(tag) ? text + ' ' : text;
+      }
+
+      function tableRowsFromNode(table) {
+        if (!table?.rows.length) return null;
+        const rows = Array.from(table.rows, (row) =>
+          Array.from(row.cells, (cell) => tableCellMarkdown(cell).replace(/\s+/g, ' ').trim()));
+        return { rows, headings: Boolean(table.tHead || table.rows[0].querySelector('th')) };
       }
 
       function tableBlockFromPasteNode(tableNode) {
-        if (!tableNode || tableNode.tagName.toLowerCase() !== 'table') return null;
-        const rows = Array.from(tableNode.querySelectorAll('tr')).map((row) => {
-          const cells = Array.from(row.children).map((cellNode) => {
-            const value = inlineMarkdownFromPasteNode(cellNode).replace(/\s+/g, ' ').trim();
-            return value || '';
-          });
-          return cells.length ? cells : [''];
-        });
-        if (!rows.length) return null;
-
-        const hasHeadings = tableNode.querySelector('th') || tableNode.querySelector('thead') || (
-          rows.length > 0 && Array.from(tableNode.querySelectorAll('tr'))[0]?.querySelector('th')
-        );
-        const maxCols = Math.max(1, ...rows.map((row) => row.length));
-        const normalizedRows = rows.map((row) => Array.from({ length: maxCols }, (_, index) => row[index] || ''));
+        const table = tableRowsFromNode(tableNode);
+        if (!table) return null;
         const wrapper = document.createElement('div');
-        wrapper.innerHTML = renderTableBlock({ rows: normalizedRows, headings: Boolean(hasHeadings) });
+        wrapper.innerHTML = renderTableBlock(table);
         const block = wrapper.firstElementChild;
         if (block && block.classList && block.classList.contains('editor-table-block')) {
           block.dataset.blockType = 'table';
-          block.dataset.tableHeadings = Boolean(hasHeadings) ? 'true' : 'false';
+          block.dataset.tableHeadings = table.headings ? 'true' : 'false';
           block.setAttribute('draggable', 'true');
           return block;
         }
@@ -4332,7 +4343,9 @@ $writerOptions = writer_options();
         template.innerHTML = String(html || '');
         template.content.querySelectorAll('script,style,iframe,svg,canvas,object,embed,form,button,input,textarea,select').forEach((node) => node.remove());
         template.content.querySelectorAll('*').forEach((node) => {
-          ['class', 'style', 'id', 'role', 'dir', 'tabindex'].forEach((attrName) => node.removeAttribute(attrName));
+          // The table converter reads font weight and style, then rebuilds each cell.
+          if (!node.closest('table')) node.removeAttribute('style');
+          ['class', 'id', 'role', 'dir', 'tabindex'].forEach((attrName) => node.removeAttribute(attrName));
           Array.from(node.attributes).forEach((attribute) => {
             if (/^data-|^aria-/i.test(attribute.name)) {
               node.removeAttribute(attribute.name);
@@ -4356,7 +4369,8 @@ $writerOptions = writer_options();
         const template = document.createElement('template');
         template.innerHTML = sanitized;
         const insertedNodes = Array.from(template.content.childNodes);
-        const containsBlockNodes = insertedNodes.some((node) => node.nodeType === Node.ELEMENT_NODE && /^(blockquote|h[1-6]|ol|p|pre|table|ul)$/i.test(node.tagName));
+        const containsBlockNodes = insertedNodes.some((node) => node.nodeType === Node.ELEMENT_NODE &&
+          (node.classList.contains('editor-table-block') || /^(blockquote|h[1-6]|ol|p|pre|table|ul)$/i.test(node.tagName)));
         if (containsBlockNodes) {
           const topLevelNode = topLevelEditorNodeFromRange(range);
           wysiwygEditor.insertBefore(template.content, topLevelNode ? topLevelNode.nextSibling : null);
@@ -4395,12 +4409,12 @@ $writerOptions = writer_options();
       }
 
       function eventTargetInTableCell(event) {
-        const field = event.target && event.target.closest ? event.target.closest('.editor-table textarea') : null;
+        const field = event.target.closest?.('.editor-table-cell');
         return Boolean(field && wysiwygEditor.contains(field));
       }
 
       function eventTargetInStructuredField(event) {
-        const field = event.target && event.target.closest ? event.target.closest('.editor-faq-question,.editor-faq-answer,.editor-table textarea,.editor-button-block input,.editor-button-block select,.editor-custom-code-pane textarea,.editor-slot-demo-query') : null;
+        const field = event.target && event.target.closest ? event.target.closest('.editor-faq-question,.editor-faq-answer,.editor-table-cell,.editor-button-block input,.editor-button-block select,.editor-custom-code-pane textarea,.editor-slot-demo-query') : null;
         return Boolean(field && wysiwygEditor.contains(field));
       }
 
@@ -4422,11 +4436,7 @@ $writerOptions = writer_options();
 
       function createEditorTableCell(tag = 'td') {
         const cell = document.createElement(tag === 'th' ? 'th' : 'td');
-        const textarea = document.createElement('textarea');
-        textarea.rows = 2;
-        textarea.setAttribute('aria-label', 'Table cell');
-        textarea.setAttribute('draggable', 'false');
-        cell.appendChild(textarea);
+        cell.innerHTML = renderTableCell('');
         return cell;
       }
 
@@ -4644,33 +4654,36 @@ $writerOptions = writer_options();
 
       function pasteIntoTableCell(event) {
         if (!eventTargetInTableCell(event)) return false;
-        window.setTimeout(() => {
-          syncStructuredBlockChange(true);
-        }, 0);
+        event.preventDefault();
+        const html = event.clipboardData?.getData('text/html');
+        let value = event.clipboardData?.getData('text/plain') || '';
+        if (html) {
+          const template = document.createElement('template');
+          template.innerHTML = html;
+          value = tableCellMarkdown(template.content) || value;
+        }
+        const inline = renderInlineMarkdown(escapeHtml(value.replace(/\s+/g, ' ').trim()));
+        if (inline) document.execCommand('insertHTML', false, inline);
+        syncStructuredBlockChange(true);
         return true;
       }
 
-      function applyInlineFormattingToTextarea(textarea, prefix, suffix = prefix) {
-        if (!textarea || typeof textarea.selectionStart !== 'number' || typeof textarea.selectionEnd !== 'number') {
-          return false;
+      function handleTableCellKey(event) {
+        if (event.isComposing) return;
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          document.execCommand('insertText', false, ' ');
+          return;
         }
-        const start = textarea.selectionStart;
-        const end = textarea.selectionEnd;
-        if (start === end) {
-          return false;
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+        const key = event.key.toLowerCase();
+        if (key === 'a') {
+          event.preventDefault();
+          window.getSelection().selectAllChildren(event.target.closest('.editor-table-cell'));
+        } else if (['b', 'i', 'k'].includes(key)) {
+          event.preventDefault();
+          applyEditorCommand({ b: 'bold', i: 'italic', k: 'link' }[key]);
         }
-        const selected = textarea.value.slice(start, end);
-        const toggled = selected.startsWith(prefix) && selected.endsWith(suffix) && selected.length >= prefix.length + suffix.length
-          ? selected.slice(prefix.length, -suffix.length)
-          : prefix + selected + suffix;
-        textarea.setRangeText(toggled, start, end, 'end');
-        const cursor = start + toggled.length;
-        textarea.setSelectionRange(cursor, cursor);
-        const tableBlock = textarea.closest('.editor-table-block');
-        if (tableBlock) {
-          syncStructuredBlockChange(true);
-        }
-        return true;
       }
 
       function selectFaqFieldText(event) {
@@ -4701,13 +4714,7 @@ $writerOptions = writer_options();
         }
 
         if (editorShell.classList.contains('editor-mode-write') && isModifierShortcut && (key === 'b' || key === 'i')) {
-          const tableField = event.target && event.target.closest ? event.target.closest('.editor-table textarea') : null;
-          if (tableField && wysiwygEditor.contains(tableField)) {
-            event.preventDefault();
-            applyInlineFormattingToTextarea(tableField, key === 'b' ? '**' : '*');
-            return;
-          }
-          if (!eventTargetInStructuredField(event) && !eventTargetInTableCell(event)) {
+          if (!eventTargetInStructuredField(event)) {
             event.preventDefault();
             document.execCommand(key === 'b' ? 'bold' : 'italic');
             return;
@@ -4782,7 +4789,7 @@ $writerOptions = writer_options();
           const linkedImage = activeLinkElement.querySelector('img');
           if (linkedImage) {
             if (text) linkedImage.alt = text;
-          } else if (text) {
+          } else if (text && text !== activeLinkElement.textContent.trim()) {
             activeLinkElement.textContent = text;
           }
           syncMarkdownFromEditor();
@@ -4797,10 +4804,11 @@ $writerOptions = writer_options();
           const range = editorRange;
           const anchor = document.createElement('a');
           applyAnchorAttributes(anchor, url, isNofollow);
-          if (selectionContainsImage(range)) {
+          if (selectionContainsImage(range) || (text && text === selection.toString().trim())) {
             const fragment = range.extractContents();
             const selectedImage = fragment.querySelector('img');
             if (selectedImage && text) selectedImage.alt = text;
+            fragment.querySelectorAll('a').forEach(link => link.replaceWith(...link.childNodes));
             anchor.appendChild(fragment);
           } else {
             anchor.textContent = text || selection.toString() || url;
@@ -4847,6 +4855,7 @@ $writerOptions = writer_options();
         closeLinkToolbox();
         scheduleEditorHistory(true);
         analyzeSeo();
+        markDirty();
       }
 
       function setArticleImageStatus(message, type) {
@@ -5017,6 +5026,28 @@ $writerOptions = writer_options();
       }
 
       function applyEditorCommand(command) {
+        // Nested editing hosts own their selections. Focusing the outer article
+        // here would move the caret out of the table before the command runs.
+        const selection = currentEditorSelectionRange();
+        const cell = closestElement(selection?.commonAncestorContainer)?.closest('.editor-table-cell');
+        if (cell && editorShell.classList.contains('editor-mode-write')) {
+          if (command === 'link') {
+            openLinkToolbox();
+            return;
+          }
+          if (['bold', 'italic', 'clear'].includes(command)) {
+            if (command === 'clear') {
+              document.execCommand('unlink');
+              document.execCommand('removeFormat');
+            } else {
+              window.ContentEditor.apply(command);
+            }
+            saveEditorSelection();
+            syncStructuredBlockChange(true);
+            return;
+          }
+          if (['h2', 'h3', 'ul', 'ol', 'quote'].includes(command)) return;
+        }
         if (command === 'image') {
           if (editorShell.classList.contains('editor-mode-write')) {
             saveEditorSelection();
@@ -5391,10 +5422,11 @@ $writerOptions = writer_options();
           debounceSlotDemoSearch(slotQuery.closest('.editor-slot-demo-block'), slotQuery.value);
           return;
         }
-        normalizeEmptyEditorHeadings();
-        prepareEditorBlocks();
+        if (!eventTargetInTableCell(event)) {
+          normalizeEmptyEditorHeadings();
+          prepareEditorBlocks();
+        }
         syncMarkdownFromEditor();
-        updateWordCounter();
         if (!editorShell.classList.contains('editor-mode-write')) {
           renderMarkdownPreview();
         }
@@ -5406,6 +5438,11 @@ $writerOptions = writer_options();
       on(wysiwygEditor, 'focus', saveEditorSelection);
       if (wysiwygEditor) {
         wysiwygEditor.addEventListener('keydown', (event) => {
+          if (eventTargetInTableCell(event)) {
+            event.stopPropagation();
+            handleTableCellKey(event);
+            return;
+          }
           const slotQuery = event.target && event.target.closest ? event.target.closest('.editor-slot-demo-query') : null;
           if (slotQuery && wysiwygEditor.contains(slotQuery)) {
             if (event.key === 'Enter') {
@@ -5551,6 +5588,7 @@ $writerOptions = writer_options();
         clearSelectedEditorImage();
         const link = event.target.closest ? event.target.closest('a') : null;
         if (link && wysiwygEditor.contains(link)) {
+          if (eventTargetInTableCell(event)) event.preventDefault();
           activeLinkElement = link;
           const range = document.createRange();
           range.selectNodeContents(link);

@@ -61,11 +61,11 @@ function queue_fixture(int $id, string $slug, string $body = 'Body', string $ext
 }
 const QUEUE_HEADER = '<rss xmlns:wp="http://wordpress.org/export/1.2/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><wp:wxr_version>1.2</wp:wxr_version><wp:base_blog_url>https://source.test/</wp:base_blog_url>';
 const QUEUE_FOOTER = '</channel></rss>';
-function queue_stage(PDO $pdo, string $items): array
+function queue_stage(PDO $pdo, string $items, bool $updateOnly = false): array
 {
     $path = blog_storage_dir() . '/sample.xml';
     file_put_contents($path, QUEUE_HEADER . $items . QUEUE_FOOTER);
-    return blog_import_start($pdo, $path, 'xml', 'alice');
+    return blog_import_start($pdo, $path, 'xml', 'alice', $updateOnly);
 }
 function queue_race(): array
 {
@@ -281,6 +281,91 @@ XML) . '<item><wp:post_id>999</wp:post_id><wp:post_type>attachment</wp:post_type
     blog_import_queue_control($pdo, 'alice', $id, 'start');
     queue_check(blog_import_queue_view($pdo, 'alice', $id)['stats']['queued'] === 1, 'Start cancelled items');
     blog_import_queue_control($pdo, 'alice', $id, 'cancel');
+    $example = 'Pacers vs Trail Blazers Prediction | How the Teams Match Up';
+    $description = 'See how the Pacers vs Trail Blazers compare ahead of tipoff, with a detailed prediction, matchup analysis, and key factors to watch.';
+    $seo = '<wp:postmeta><wp:meta_key>_bybet_seo_title</wp:meta_key><wp:meta_value><![CDATA[' . $example . ' - BYBET]]></wp:meta_value></wp:postmeta>'
+        . '<wp:postmeta><wp:meta_key>_bybet_meta_description</wp:meta_key><wp:meta_value><![CDATA[' . $description . ']]></wp:meta_value></wp:postmeta>';
+    $body = '<p><a href="https://partner.test/go?ref=1&amp;src=2" rel="nofollow"><img src="/cover.webp" alt="Cover"></a></p>'
+        . '<h2>FAQ</h2><p><strong>More?</strong><br>See <a href="/sports/">sports</a>.</p><a href="javascript:void(0)">Unsafe</a>';
+    $sample = queue_fixture(2730, 'pacers-preview', $body, '<link>https://source.test/pacers/</link>' . $seo, $example)
+        . queue_fixture(2731, 'preview-empty', '<p>A &amp; B</p>', str_replace($description, '', $seo), '<![CDATA[Preview &amp; fallback]]>');
+    $review = queue_stage($pdo, $sample);
+    $job = $review['jobId'];
+    $item = (int) $review['items'][0]['id'];
+    $before = $count('blog_posts');
+    queue_check($review['status'] === 'review' && $review['stats']['fallbacks'] === 1 && blog_import_queue_claim($pdo) === null, 'Wait for BYBET review before worker claims');
+    queue_check(queue_stage($pdo, $sample)['jobId'] === $job, 'Repeat upload stays in review');
+    queue_rejected(fn() => blog_import_queue_control($pdo, 'alice', $job, 'resume'), 'Resume bypassed review');
+    queue_rejected(fn() => blog_import_queue_review($pdo, 'bob', $job, $item), 'Read another owner preview');
+    queue_rejected(fn() => blog_import_queue_review($pdo, 'alice', $id, $item), 'Read preview through a different batch');
+    $filter = blog_import_queue_view(blog_import_status_pdo(), 'alice', $job, 1, true);
+    queue_check($filter['visible'] === 1 && $filter['total'] === 2 && $filter['items'][0]['title'] === 'Preview & fallback', 'Missing SEO filter preserves global counts');
+    $preview = blog_import_queue_review(blog_import_status_pdo(), 'alice', $job, $item)['review'];
+    queue_check($preview['seoTitle'] === $example . ' - BYBET' && $preview['description'] === $description && $preview['permalink'] === 'https://source.test/pacers/', 'Review matches the WordPress SEO fields');
+    queue_check($preview['linksTotal'] === 2 && $preview['links'][0]['image'] && $preview['links'][0]['nofollow']
+        && $preview['links'][0]['url'] === 'https://partner.test/go?ref=1&src=2' && $preview['links'][1]['label'] === 'sports', 'Preview includes safe linked images and FAQ references');
+    queue_check($count('blog_posts') === $before && !isset($preview['wordpressHtml']), 'Preview is read-only');
+    blog_import_queue_control($pdo, 'alice', $job, 'start');
+    $downloaded = [];
+    blog_import_queue_process($pdo, 1, static function ($url) use (&$downloaded, $path) { $downloaded[] = $url; return $path; });
+    blog_import_queue_process($pdo);
+    $saved = $pdo->query("SELECT * FROM blog_posts WHERE slug='pacers-preview'")->fetch();
+    queue_check($saved['title'] === $example && $saved['seo_title'] === $preview['seoTitle'] && $saved['excerpt'] === $description, 'Worker keeps SEO separate from post title');
+    queue_check($downloaded === ['https://source.test/cover.webp'] && str_contains($saved['content'], '[![Cover](' . $path . ')](https://partner.test/go?ref=1&src=2){nofollow}')
+        && str_contains($saved['content'], '[sports](/sports/)'), 'Only localize image sources, preserving links');
+    queue_check(blog_import_queue_view($pdo, 'alice', $job)['done'] && $count('blog_posts') === $before + 2, 'Start Queue processes all reviewed posts');
+
+    // Reparse an already completed file, retaining IDs, migrated links and local assets.
+    $pdo->exec("UPDATE blog_posts SET slug='renamed-pacers',status='draft',seo_title='Old SEO',excerpt='Old description',
+        countdown_enabled=1,featured_image='/uploads/blogs/existing.png' WHERE id='pacers-preview'");
+    $pdo->exec("UPDATE blog_posts SET excerpt='Custom description' WHERE slug='preview-empty'");
+    $update = queue_stage($pdo, $sample, true);
+    $updateId = $update['jobId'];
+    queue_check($update['updateOnly'] && $update['status']==='review' && $updateId !== $job && !$update['imagesTotal']
+        && blog_import_queue_claim($pdo) === null, 'Update gets a separate review without downloads');
+    queue_check(queue_stage($pdo, $sample, true)['jobId'] === $updateId && queue_stage($pdo, $sample)['jobId'] === $job, 'Deduplicate uploads within each mode');
+    $preview = blog_import_queue_review(blog_import_status_pdo(), 'alice', $updateId, (int) $update['items'][0]['id'])['review'];
+    queue_check($preview['current']['slug'] === 'renamed-pacers' && $preview['current']['seoTitle'] === 'Old SEO'
+        && $preview['description'] === $description && str_contains($preview['content'], $path), 'Update preview shows current and proposed values');
+    $fallbackPreview = blog_import_queue_review($pdo, 'alice', $updateId, (int) $update['items'][1]['id'])['review'];
+    queue_check($fallbackPreview['description'] === 'Custom description' && $fallbackPreview['sources']['description'] === 'existing', 'Blank XML description keeps existing value');
+    blog_import_queue_control($pdo, 'alice', $updateId, 'start');
+    $noDownload = static fn() => throw new RuntimeException('Unexpected download');
+    queue_check(blog_import_queue_process($pdo, 1, $noDownload)['status'] === 'completed'
+        && blog_import_queue_process($pdo, 1, $noDownload)['status'] === 'completed', 'Existing only re-import completes');
+    $saved = $pdo->query("SELECT * FROM blog_posts WHERE id='pacers-preview'")->fetch();
+    queue_check($saved['title'] === $example && $saved['seo_title'] === $preview['seoTitle'] && $saved['excerpt'] === $description
+        && $saved['slug'] === 'renamed-pacers' && $saved['status'] === 'draft' && $saved['countdown_enabled']
+        && $saved['content'] === $preview['content'] && $saved['featured_image'] === '/uploads/blogs/existing.png'
+        && $count('blog_posts') === $before + 2, 'Preserve CMS fields and never insert on update');
+    $again = queue_stage($pdo, $sample, true);
+    queue_check($again['jobId'] !== $updateId && blog_import_queue_view($pdo, 'alice', $updateId)['done'], 'Repeat an explicit update while keeping history');
+    $pdo->exec("UPDATE blog_posts SET content='Newer edit' WHERE id='pacers-preview'");
+    $pdo->exec("DELETE FROM blog_posts WHERE id='preview-empty'");
+    blog_import_queue_control($pdo, 'alice', $again['jobId'], 'start');
+    queue_check(blog_import_queue_process($pdo)['status'] === 'skipped' && blog_import_queue_process($pdo)['status'] === 'skipped'
+        && $pdo->query("SELECT content FROM blog_posts WHERE id='pacers-preview'")->fetchColumn() === 'Newer edit'
+        && $count('blog_posts') === $before + 1, 'Skip concurrent edits and deleted targets');
+    $unmatched = queue_stage($pdo, queue_fixture(9001, 'not-imported') . queue_fixture(9002, 'renamed-pacers'), true);
+    queue_check($unmatched['done'] && $unmatched['stats']['skipped'] === 2 && !blog_import_queue_claim($pdo), 'Unknown or conflicting sources are skipped');
+
+    $legacy = queue_fixture(9003, 'legacy-blog', '<a href="https://source.test/news/?a=1&amp;b=2">News</a>'
+        . '<h2>FAQ</h2><p><strong>More?</strong><br><a href="https://source.test/more/">Here</a></p>');
+    $pending = $legacy . queue_fixture(9004, 'missing-post');
+    $oldJob = queue_stage($pdo, $pending);
+    blog_import_queue_process($pdo);
+    $pdo->exec("DELETE FROM blog_import_sources WHERE post_id='legacy-blog'");
+    $pdo->exec("UPDATE blog_posts SET content='[News](https://new.test/news/?a=1&b=2)' WHERE id='legacy-blog'");
+    $repair = queue_stage($pdo, $pending, true);
+    queue_check($repair['pendingOriginal'] === 1 && $repair['stats']['queued'] === 1 && $repair['stats']['skipped'] === 1, 'Match a legacy slug and expose pending jobs');
+    blog_import_queue_control($pdo, 'alice', $repair['jobId'], 'start');
+    queue_check(blog_import_queue_process($pdo)['batch'] === $repair['jobId'] && blog_import_queue_claim($pdo) === null
+        && blog_import_queue_view($pdo, 'alice', $oldJob['jobId'])['status'] === 'paused', 'Original unimported posts stay pending');
+    queue_check(str_contains($pdo->query("SELECT content FROM blog_posts WHERE id='legacy-blog'")->fetchColumn(), '[Here](https://new.test/more/)'), 'Restore links on the migrated site');
+    blog_import_queue_control($pdo, 'alice', $oldJob['jobId'], 'cancel');
+    $cancelReview = queue_stage($pdo, queue_fixture(2732, 'cancel-review', 'body', $seo));
+    blog_import_queue_control($pdo, 'alice', $cancelReview['jobId'], 'cancel');
+    queue_check(blog_import_queue_view($pdo, 'alice', $cancelReview['jobId'])['done'], 'Cancelling a review closes the batch');
     $pdo->exec("UPDATE blog_import_batches SET completed_at=1 WHERE status='finished'");
     blog_import_queue_cleanup($pdo);
     queue_check(!$count('blog_import_payloads') && blog_import_queue_view($pdo, 'alice', $id)['done'], 'Expire staging but keep history');

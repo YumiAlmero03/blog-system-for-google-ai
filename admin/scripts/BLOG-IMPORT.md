@@ -1,6 +1,24 @@
 # WordPress import worker for aaPanel
 
-Upload a WordPress WXR export in **Blogs → Import Blogs**. The web request validates the XML, indexes authors and attachments, and stages the posts. A successful upload makes the batch runnable immediately. The CLI worker must be running or scheduled. Closing the browser after staging is safe.
+Choose **Blogs → Import Blogs** and select a WordPress XML export. Choose **Import all blogs** and **Continue** to import new and matching posts with images. The web request validates the XML, indexes authors and attachments, and stages the posts. Most batches start automatically. The CLI worker must be running or scheduled. Closing the browser after staging is safe.
+
+## Review BYBET posts before importing
+
+If a post contains either BYBET metadata key, the whole batch waits in **Awaiting review**. No articles are created or updated and no images are downloaded during review. Open **Review** on a row to inspect the proposed SEO fields, the original permalink, article links and Markdown. The preview lists up to 200 links per post. The article retains its full set of links.
+
+Use **Show only posts with missing BYBET SEO fields** to check the fallbacks. For each field the importer prefers a populated BYBET value, then Yoast, then Rank Math. The SEO title comes from `_bybet_seo_title` and falls back to the blog title. The meta description comes from `_bybet_meta_description` and is stored in the CMS excerpt field. Its fallback is the WordPress excerpt or the beginning of the article. WordPress text such as `&amp;` is decoded for the editor.
+
+**Start Queue** releases all queued posts in that batch, even when the filter is active. **Cancel Pending** skips them. Choosing **Import all blogs** with the same file reopens its existing batch.
+
+## Update blogs already imported
+
+Choose **Blogs → Import Blogs** and select the same WordPress XML. Choose **Update existing blogs only** and **Continue**. The dashboard stages a separate update and waits in **Awaiting review**. Repeating the upload while that update is pending reopens it. After completion you can run another update from the same file.
+
+1. Check the matched and skipped counts. A WordPress site and post ID identify a previous import. An exact slug can match an older post without a source mapping. Missing, duplicate and conflicting matches are skipped.
+2. Open **Review → Compare with saved post** to inspect current and proposed titles, SEO and article Markdown. The XML replaces the article body, so review any manual edits you want to keep. Missing SEO fields retain existing values when available. The preview shows the resulting links.
+3. Select **Start Update** to apply all matches through the CLI worker. This pauses any unfinished regular import of the identical file under the same account. Active claims may finish. Use the history menu to resume that original import separately if you want the remaining new posts.
+
+The update only writes the title, SEO title, meta description, article content and modification timestamp. It preserves IDs, slugs, publication state and dates, authors, categories, tags, featured images and engagement. The worker skips any target whose saved text or identity changed after staging. It reuses local inline images in matching positions with matching alt text. Other image references stay remote. No images are downloaded. When saved links with the same labels and paths consistently use a replacement domain, the article retains that domain for links to its original WordPress site.
 
 ZIP and JSON still use the existing revision-based batches. Keep the page open for those formats.
 
@@ -21,11 +39,13 @@ The schema initializes automatically. The database account needs create and inde
 
 | Table | Purpose |
 | --- | --- |
-| `blog_import_batches` | Owner, file fingerprint, batch state, dates and a pending sitemap refresh |
+| `blog_import_batches` | Owner, file fingerprint, batch state, dates, update source fingerprint and a pending sitemap refresh |
 | `blog_import_items` | One history row per eligible record, including source ID, slug, stage, attempts, lease, progress and errors |
 | `blog_import_payloads` | Private post JSON and the checkpoint of successful image downloads |
 | `blog_import_sources` | Stable mapping from WordPress site and post ID to the CMS post |
 | `blog_post_categories` | All imported category assignments. The editor uses the first valid category as its primary category |
+
+On an existing installation, initialization adds the nullable `blog_import_batches.update_source_hash` column automatically. The database account needs ALTER permission for this upgrade. Restart long-running workers after deployment. Older workers cannot claim the new update batches.
 
 The XML importer stores records in the database. PHP discards the uploaded XML at the end of the request. The existing `blog_import_jobs` table remains in use for ZIP and JSON. If you used the earlier experimental `blog_import_queue`, its mixed image and post rows have no reliable source identity or leases. They remain untouched and the new worker ignores them. Re-upload any unfinished WXR exports and check the resulting list. Finish legacy ZIP or JSON batches before upgrading where possible.
 

@@ -203,9 +203,9 @@ $blogCategoryOptions = blog_categories_all();
     .notice.ok { display: block; background: #e9f8ef; color: #0d6630; border: 1px solid #9bd5af; }
     .notice.error { display: block; background: #fff1f1; color: var(--danger); border: 1px solid #e5aaaa; }
     .import-queue { border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 18px; padding: 14px; }
-    .import-queue summary { cursor: pointer; color: var(--brand-dark); font-weight: 700; }
+    .import-queue summary { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--brand-dark); font-weight: 700; }
     .import-queue summary span, .import-queue small { color: var(--text-muted); font-size: .82rem; font-weight: 400; }
-    .import-queue summary span { margin-left: 8px; }
+    .import-queue .queue-close-btn { margin-left: auto; padding: 2px 8px; line-height: 1.2; }
     .import-queue .queue-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
     .import-queue .queue-line select { max-width: 100%; padding: 7px; border: 1px solid var(--border); border-radius: 6px; }
     .queue-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(112px,1fr)); margin: 14px 0; gap: 8px; }
@@ -222,6 +222,23 @@ $blogCategoryOptions = blog_categories_all();
     .queue-state.processing, .queue-state.uploading_images { color: #1461a3; }
     .queue-state.warnings { color: #925400; }
     .queue-state.failed { color: var(--danger); }
+    #queue-filter:not([hidden]) { display: block; margin-top: 14px; font-size: .88rem; cursor: pointer; }
+    #queue-update-info { padding: 12px; border-left: 3px solid var(--brand); background: var(--surface-soft); font-size: .9rem; line-height: 1.5; }
+    #queue-current { margin-top: 12px; padding: 10px; background: var(--surface-soft); }
+    #queue-review, #blog-import-options { width: min(700px, 92vw); max-height: 85vh; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 20px; color: inherit; overflow-wrap: anywhere; }
+    #queue-review::backdrop, #blog-import-options::backdrop { background: rgb(15 23 42 / 45%); }
+    #queue-review h2, #blog-import-options h2 { font-size: 1.1rem; margin: 0 0 8px; }
+    #blog-import-options { width: min(460px, 92vw); }
+    #blog-import-options p, #blog-import-options small { display: block; color: var(--text-muted); font-size: .85rem; }
+    #blog-import-options label { display: flex; align-items: baseline; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 10px; cursor: pointer; }
+    #blog-import-options label:has(:checked) { border-color: var(--brand); background: var(--surface-soft); }
+    #blog-import-options input { accent-color: var(--brand); }
+    #blog-import-options .admin-actions { margin-top: 18px; justify-content: flex-end; }
+    #queue-review dt { font-weight: 700; margin-top: 14px; }
+    #queue-review dd { margin: 4px 0; }
+    #queue-review li { margin-bottom: 8px; }
+    #queue-review pre { white-space: pre-wrap; font: inherit; }
+    #queue-review form { text-align: right; margin-top: 16px; }
     @media (max-width: 760px) {
       .admin-header {
         align-items: flex-start;
@@ -249,7 +266,7 @@ $blogCategoryOptions = blog_categories_all();
       }
     }
   </style>
-  <script src="<?= h(app_url('/admin/blog-import.js?v=2')) ?>"></script>
+  <script src="<?= h(app_url('/admin/blog-import.js?v=5')) ?>"></script>
 </head>
 <body>
   <div class="page-shell">
@@ -273,18 +290,77 @@ $blogCategoryOptions = blog_categories_all();
           <a href="<?= h(app_url('/admin/blog-export.php')) ?>" class="btn btn-secondary btn-sm">Download Blogs</a>
           <button type="button" id="blog-import-btn" class="btn btn-secondary btn-sm">Import Blogs</button>
         </div>
+        <dialog id="blog-import-options" aria-labelledby="blog-import-title" aria-describedby="blog-import-name">
+          <h2 id="blog-import-title">Import WordPress blogs</h2>
+          <p id="blog-import-name"></p>
+          <form method="dialog">
+            <label>
+              <input type="radio" name="mode" value="import" checked autofocus>
+              <span><strong>Import all blogs</strong>
+                <small>Create new posts, update matches and import images. Selecting the same file reopens its original import.</small>
+              </span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="update_existing">
+              <span><strong>Update existing blogs only</strong>
+                <small>Review changes to matching posts before applying them. Skip new posts and keep uploaded images.</small>
+              </span>
+            </label>
+            <div class="admin-actions">
+              <button type="submit" value="cancel" class="btn btn-secondary btn-sm">Cancel</button>
+              <button type="submit" value="continue" class="btn btn-primary btn-sm">Continue</button>
+            </div>
+          </form>
+        </dialog>
         <details class="import-queue" id="import-queue-panel" open hidden>
-          <summary>WordPress imports <span id="queue-summary" role="status"></span></summary>
+          <summary>WordPress imports <span id="queue-summary" role="status"></span><button type="button" class="btn btn-secondary btn-sm queue-close-btn" id="queue-close-btn" aria-label="Close WordPress imports" title="Close">&times;</button></summary>
           <div class="queue-line">
             <select id="queue-history" aria-label="Import history"></select>
             <small id="queue-note"></small>
           </div>
           <dl class="queue-metrics" id="queue-metrics"></dl>
+          <div id="queue-update-info" hidden>
+            <strong id="queue-update-count"></strong>
+            Starting the update replaces titles, available SEO fields and article text, including links.
+            Existing slugs, featured images, publication dates and status stay unchanged.
+            <span id="queue-update-pending"></span>
+          </div>
           <div id="queue-actions" class="queue-line">
             <?php foreach (['start'=>'Start Queue','pause'=>'Pause Queue','resume'=>'Resume Queue','retry_failed'=>'Retry Failed','cancel'=>'Cancel Pending','list'=>'Refresh Status'] as $action=>$label): ?>
               <button type="button" class="btn btn-secondary btn-sm" data-queue-action="<?= h($action) ?>"><?= h($label) ?></button>
             <?php endforeach; ?>
           </div>
+          <label id="queue-filter" hidden>
+            <input type="checkbox" id="queue-fallbacks">
+            Show only posts with missing BYBET SEO fields (<span id="queue-fallback-count"></span>)
+          </label>
+          <dialog id="queue-review" aria-labelledby="queue-review-title">
+            <h2 id="queue-review-title"></h2>
+            <div id="queue-permalink"></div>
+            <details id="queue-current" hidden>
+              <summary>Compare with saved post</summary>
+              <dl>
+                <dt>Current slug</dt><dd id="queue-current-slug"></dd>
+                <dt>Current title</dt><dd id="queue-current-title"></dd>
+                <dt>Current SEO title</dt><dd id="queue-current-seoTitle"></dd>
+                <dt>Current meta description</dt><dd id="queue-current-description"></dd>
+              </dl>
+              <details><summary>Current article Markdown</summary><pre id="queue-current-content"></pre></details>
+            </details>
+            <dl>
+              <dt>SEO title <small id="queue-title-source"></small></dt>
+              <dd id="queue-seo-title"></dd>
+              <dt>Meta description <small id="queue-description-source"></small></dt>
+              <dd id="queue-description"></dd>
+              <dt id="queue-link-count"></dt>
+              <dd><ol id="queue-links"></ol></dd>
+            </dl>
+            <details id="queue-article">
+              <summary>Article Markdown</summary>
+              <pre id="queue-article-content"></pre>
+            </details>
+            <form method="dialog"><button class="btn btn-secondary btn-sm" autofocus>Close</button></form>
+          </dialog>
           <p id="queue-error" role="alert"></p>
           <div class="blog-table-wrap">
             <table class="blog-table" aria-label="Imported WordPress posts">

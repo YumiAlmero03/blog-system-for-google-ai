@@ -171,12 +171,13 @@ function blog_import_cleanup(array $state): void
     @rmdir($dir);
 }
 
-function blog_import_start(PDO $pdo, string $source, bool|string $sourceType, string $owner): array
+function blog_import_start(PDO $pdo, string $source, bool|string $sourceType, string $owner, bool $updateOnly = false): array
 {
     $format = is_string($sourceType) ? strtolower($sourceType) : ($sourceType ? 'xml' : 'zip');
+    if ($updateOnly && $format !== 'xml') throw new InvalidArgumentException('Select a WordPress XML export to update existing blogs.');
     if ($format === 'xml') {
         require_once __DIR__ . '/blog-import-queue.php';
-        return blog_import_queue_stage($pdo, $source, $owner);
+        return blog_import_queue_stage($pdo, $source, $owner, $updateOnly);
     }
     blog_import_jobs_init($pdo);
     $id = bin2hex(random_bytes(24));

@@ -1,18 +1,40 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/blog-import-failures.php';
 
 // Separate from the session-bound ZIP/JSON jobs and the prototype's unleased
 // image/post rows. Never replay a legacy row whose source identity is unknown.
 function blog_import_queue_init(PDO $pdo): void
 {
-    if (app_db_has_table($pdo, 'blog_import_payloads')) return;
+    blog_import_failures_init($pdo);
+    if (app_db_has_table($pdo, 'blog_import_payloads')) {
+        if (in_array('update_source_hash', app_db_columns($pdo, 'blog_import_batches'), true)) return;
+        $upgrade = static function (PDO $pdo): void {
+            if (!in_array('update_source_hash', app_db_columns($pdo, 'blog_import_batches'), true)) {
+                $pdo->exec('ALTER TABLE blog_import_batches ADD COLUMN update_source_hash VARCHAR(64)');
+            }
+        };
+        if (app_db_is_mysql($pdo)) {
+            app_mysql_schema($pdo, 'blog-import', $upgrade);
+        } else {
+            app_db_begin_write($pdo);
+            try {
+                $upgrade($pdo);
+                app_db_commit_write($pdo);
+            } catch (Throwable $error) {
+                app_db_rollback_write($pdo);
+                throw $error;
+            }
+        }
+        return;
+    }
     $create = static function (PDO $pdo): void {
         $mysql = app_db_is_mysql($pdo);
         $options = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin' : '';
         $serial = $mysql ? 'BIGINT PRIMARY KEY AUTO_INCREMENT' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
         $text = $mysql ? 'LONGTEXT' : 'TEXT';
         $pdo->exec("CREATE TABLE IF NOT EXISTS blog_import_batches (
-            id VARCHAR(48) PRIMARY KEY, owner VARCHAR(64) NOT NULL, file_hash VARCHAR(64),
+            id VARCHAR(48) PRIMARY KEY, owner VARCHAR(64) NOT NULL, file_hash VARCHAR(64), update_source_hash VARCHAR(64),
             status VARCHAR(16) NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
             completed_at BIGINT, refresh_pending INTEGER NOT NULL DEFAULT 0,
             UNIQUE(owner, file_hash)

@@ -21,6 +21,27 @@ function blog_wordpress_document(string $html): DOMDocument
     return $doc;
 }
 
+// WXR CDATA can contain HTML entities even after XML has been decoded. Only
+// decode plain fields here. The DOM already decodes article text and hrefs.
+function blog_wordpress_text(string $text): string
+{
+    return trim(html_entity_decode($text, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8'));
+}
+
+function blog_wordpress_link_url(string $href): string
+{
+    $href = trim($href);
+    if (str_starts_with($href, '//')) $href = 'https:' . $href;
+    if (!preg_match('~^(?:https?://[^/?#]|/(?!/))~i', $href) || preg_match('/[\x00-\x20\x7f<>"\\\\]/', $href)) return '';
+    return str_replace(['(', ')', '*', "\x60"], ['%28', '%29', '%2A', '%60'], $href);
+}
+
+function blog_wordpress_nofollow(DOMElement $link): bool
+{
+    // Some exported rel lists end in punctuation, e.g. "nofollow.".
+    return preg_match('/(?:^|\s)nofollow\.?(?:\s|$)/i', $link->getAttribute('rel')) === 1;
+}
+
 function blog_wordpress_image_url(string $url, string $site): string
 {
     $url = trim($url);
@@ -87,13 +108,9 @@ function blog_wordpress_markdown(string $html, string $site = ''): string
         }
         $text = '';
         foreach ($node->childNodes as $child) $text .= $render($child);
-        $url = static function (string $value): string {
-            $value = trim($value);
-            return preg_match('#^(https?://|/(?!/))[^\s<>]+$#i', $value) ? str_replace(['(', ')'], ['%28', '%29'], $value) : '';
-        };
         if ($tag === 'a') {
-            $href = $url($node->getAttribute('href'));
-            $nofollow = in_array('nofollow', explode(' ', $node->getAttribute('rel')), true) ? '{nofollow}' : '';
+            $href = blog_wordpress_link_url($node->getAttribute('href'));
+            $nofollow = blog_wordpress_nofollow($node) ? '{nofollow}' : '';
             $label = trim($text);
             // A linked image must keep its own brackets: [![alt](src)](href). Stripping them
             // produced "[!alt(src)](href)", which no editor or renderer shows as an image.
@@ -107,8 +124,10 @@ function blog_wordpress_markdown(string $html, string $site = ''): string
             return $src !== '' ? "\n\n![" . str_replace(['[', ']'], '', $node->getAttribute('alt')) . '](' . $src . ")\n\n" : '';
         }
         if (preg_match('/^h([1-6])$/', $tag, $match)) return "\n\n" . str_repeat('#', (int) $match[1]) . ' ' . trim($text) . "\n\n";
-        if (in_array($tag, ['strong', 'b'], true)) return '**' . trim($text) . '**';
-        if (in_array($tag, ['em', 'i'], true)) return '*' . trim($text) . '*';
+        // An empty emphasis span (often just <br>) produces unpaired Markdown
+        // markers that can move the next link's text outside its anchor.
+        if (in_array($tag, ['strong', 'b'], true)) return trim($text) === '' ? $text : '**' . trim($text) . '**';
+        if (in_array($tag, ['em', 'i'], true)) return trim($text) === '' ? $text : '*' . trim($text) . '*';
         if ($tag === 'br') return "\n";
         if ($tag === 'li') return "\n" . ($node->parentNode?->nodeName === 'ol' ? '1. ' : '- ') . trim($text);
         if ($tag === 'blockquote') return "\n\n> " . str_replace("\n", "\n> ", trim($text)) . "\n\n";
@@ -190,7 +209,7 @@ function blog_wordpress_markdown(string $html, string $site = ''): string
                 } else {
                     $strong = $curr->getElementsByTagName('strong')->item(0) ?? $curr->getElementsByTagName('b')->item(0);
                     $isStrongQuestion = false;
-                    if ($strong && ($curr->childNodes->length === 1 || preg_match('/\?\s*$/', trim($strong->textContent)))) {
+                    if ($strong && $strong->parentNode === $curr && ($curr->childNodes->length === 1 || preg_match('/\?\s*$/', trim($strong->textContent)))) {
                         $textBefore = '';
                         foreach ($curr->childNodes as $cn) {
                             if ($cn === $strong) break;
@@ -210,6 +229,13 @@ function blog_wordpress_markdown(string $html, string $site = ''): string
                         $qText = preg_replace('/^\*\*|\*\*$/', '', $qText);
                         $qText = preg_replace('/^(?:Q|Question)\s*:\s*/i', '', $qText);
                         $currentQ = $qText;
+                        // Gutenberg often stores the entire answer, including
+                        // references, after the bold question in the same <p>.
+                        $inlineAnswer = '';
+                        for ($sibling = $strong->nextSibling; $sibling; $sibling = $sibling->nextSibling) {
+                            $inlineAnswer .= $render($sibling);
+                        }
+                        if (trim($inlineAnswer) !== '') $currentA[] = trim($inlineAnswer);
                         $nodesToRemove[] = $curr;
                     } else if ($currentQ !== null) {
                         $currentA[] = trim($render($curr));
@@ -399,6 +425,29 @@ function blog_repair_image_markdown(string $markdown, callable $localize): array
     return ['content' => $markdown, 'fixed' => $fixed, 'localized' => $localized, 'failures' => $failures];
 }
 
+// Resolve fields independently. An empty custom value must not hide a usable
+// Yoast or Rank Math value. Keep the source for pre-import review.
+function blog_wordpress_seo_value(array $meta, array $keys): array
+{
+    foreach ($keys as $key) {
+        $value = blog_wordpress_text($meta[$key] ?? '');
+        if ($value !== '' && !str_contains($value, '%%')) return [$value, $key];
+    }
+    return ['', ''];
+}
+
+function blog_wordpress_excerpt(string $html): string
+{
+    $html = preg_replace('~<(script|style|noscript|template)\b[^>]*>.*?</\1>~is', '', $html) ?? '';
+    $html = preg_replace('~<(?:br\b|/(?:p|h[1-6]|li|div)\b)[^>]*>~i', ' ', $html) ?? '';
+    $text = blog_wordpress_text(strip_tags($html));
+    $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+    if (strlen($text) <= 360) return $text;
+    $excerpt = mb_strcut($text, 0, 360, 'UTF-8');
+    // Prefer complete sentences when the CMS excerpt limit cuts off the text.
+    return preg_replace('/(?<=[.!?])\s+[^.!?]*$/u', '', $excerpt) ?? $excerpt;
+}
+
 // Shared by the streaming upload and the existing manifest/repair tools.
 function blog_wordpress_record(SimpleXMLElement $item, string $wp, string $excerptNamespace, array $authors, array $images, array $parentImages, bool $deferContent): ?array
 {
@@ -406,24 +455,36 @@ function blog_wordpress_record(SimpleXMLElement $item, string $wp, string $excer
     $status = (string) $data->status;
     if ((string) $data->post_type !== 'post' || !in_array($status, ['publish', 'draft', 'pending', 'future', 'private'], true)) return null;
     $meta = [];
-    foreach ($data->postmeta as $entry) $meta[(string) $entry->meta_key] = (string) $entry->meta_value;
+    foreach ($data->postmeta as $entry) {
+        $key = (string) $entry->meta_key;
+        $value = trim((string) $entry->meta_value);
+        if ($value !== '' || !isset($meta[$key])) $meta[$key] = $value;
+    }
     $categories = $tags = [];
     foreach ($item->category as $category) {
-        if ((string) $category['domain'] === 'category') $categories[] = (string) $category;
-        if ((string) $category['domain'] === 'post_tag') $tags[] = (string) $category;
+        if ((string) $category['domain'] === 'category') $categories[] = blog_wordpress_text((string) $category);
+        if ((string) $category['domain'] === 'post_tag') $tags[] = blog_wordpress_text((string) $category);
     }
     $date = static function (string $value): ?int { return $value !== '' && !str_starts_with($value, '0000-') ? (strtotime($value . ' UTC') ?: null) : null; };
     $published = $date((string) $data->post_date_gmt) ?? $date((string) $data->post_date);
-    $title = trim((string) $item->title);
+    $title = blog_wordpress_text((string) $item->title);
     $postId = trim((string) $data->post_id);
     if (!preg_match('/^[1-9][0-9]{0,19}$/D', $postId)) $postId = '';
     $slug = normalize_slug((string) $data->post_name) ?: normalize_slug($title);
+    // A slug cut at the editor's length limit can end on a separator. Keep
+    // the staged ID identical to the slug after storage normalizes it again.
+    $slug = rtrim($slug, '-');
     if ($slug === '' && $postId !== '') $slug = 'wordpress-' . $postId;
     $creator = (string) $item->children('http://purl.org/dc/elements/1.1/')->creator;
     $rawContent = (string) $item->children('http://purl.org/rss/1.0/modules/content/')->encoded;
-    $seoTitle = $meta['_yoast_wpseo_title'] ?? $meta['rank_math_title'] ?? '';
+    [$seoTitle, $titleSource] = blog_wordpress_seo_value($meta, ['_bybet_seo_title', '_yoast_wpseo_title', 'rank_math_title']);
+    [$excerpt, $descriptionSource] = blog_wordpress_seo_value($meta, ['_bybet_meta_description', '_yoast_wpseo_metadesc', 'rank_math_description']);
+    if ($descriptionSource === '') {
+        $excerpt = blog_wordpress_excerpt((string) $item->children($excerptNamespace)->encoded);
+        $descriptionSource = $excerpt !== '' ? 'excerpt' : 'content';
+        if ($excerpt === '') $excerpt = blog_wordpress_excerpt($rawContent);
+    }
     $content = $deferContent ? '' : blog_wordpress_markdown($rawContent);
-    $excerpt = trim(strip_tags((string) $item->children($excerptNamespace)->encoded));
     $thumbnail = trim($meta['_thumbnail_id'] ?? '');
     $featured = ($images[$thumbnail] ?? '') ?: ($parentImages[$postId] ?? '');
     return [
@@ -431,12 +492,16 @@ function blog_wordpress_record(SimpleXMLElement $item, string $wp, string $excer
         'missingThumbnail' => $thumbnail !== '' && $featured === '',
         'id' => $slug, 'slug' => $slug, 'title' => $title,
         ...($deferContent ? ['wordpressHtml' => $rawContent] : []),
-        'content' => $content, 'author' => $authors[$creator] ?? $creator,
+        'content' => $content, 'author' => blog_wordpress_text($authors[$creator] ?? $creator),
         'category' => $categories[0] ?? '', 'wordpressTags' => array_slice($tags, 0, 100),
-        'excerpt' => $meta['_yoast_wpseo_metadesc'] ?? $meta['rank_math_description'] ?? ($excerpt ?: mb_substr(strip_tags($rawContent), 0, 360)),
-        'seoTitle' => $seoTitle !== '' && !str_contains($seoTitle, '%%') ? $seoTitle : $title,
-        'focusKeyphrase' => $meta['_yoast_wpseo_focuskw'] ?? $meta['rank_math_focus_keyword'] ?? '',
-        'featuredImage' => $featured,
+        'excerpt' => $excerpt, 'seoTitle' => $titleSource !== '' ? $seoTitle : $title,
+        'wordpressSeo' => [
+            'bybet' => isset($meta['_bybet_seo_title']) || isset($meta['_bybet_meta_description']),
+            'title' => $titleSource ?: 'title', 'description' => $descriptionSource,
+        ],
+        'wordpressLink' => blog_wordpress_link_url(blog_wordpress_text((string) $item->link)),
+        'focusKeyphrase' => blog_wordpress_text($meta['_yoast_wpseo_focuskw'] ?? $meta['rank_math_focus_keyword'] ?? ''),
+        'featuredImage' => blog_wordpress_text($featured),
         'status' => trim((string) $data->post_password) !== '' ? 'draft' : match ($status) { 'publish' => 'published', 'future' => 'scheduled', default => 'draft' },
         'publishedAt' => $status === 'publish' ? $published : null,
         'scheduledAt' => $status === 'future' ? $published : null,

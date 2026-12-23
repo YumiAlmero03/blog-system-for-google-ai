@@ -30,6 +30,40 @@ wxr_check($b['slug'] === 'test-article' && $b['author'] === 'Test Writer', 'Iden
 wxr_check($b['category'] === 'Sports News' && $b['wordpressTags'] === ['Football'], 'Taxonomy');
 wxr_check($b['excerpt'] === 'SEO description' && $b['featuredImage'] === 'https://example.com/featured.jpg', 'Metadata and attachment mapping');
 wxr_check($b['publishedAt'] === strtotime('2026-05-23 01:59:51 UTC'), 'UTC dates');
+$bybetXml = <<<'XML'
+<rss xmlns:wp="http://wordpress.org/export/1.2/" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<wp:wxr_version>1.2</wp:wxr_version>
+<item><title><![CDATA[Team A &amp; B]]></title><wp:post_type>post</wp:post_type><wp:status>publish</wp:status>
+<link><![CDATA[https://sports.test/?a=1&amp;b=2]]></link>
+<category domain="category"><![CDATA[Sports &amp; News]]></category><category domain="post_tag"><![CDATA[Stats &amp; Odds]]></category>
+<wp:postmeta><wp:meta_key>_yoast_wpseo_title</wp:meta_key><wp:meta_value>%%title%%</wp:meta_value></wp:postmeta>
+<wp:postmeta><wp:meta_key>rank_math_title</wp:meta_key><wp:meta_value>Rank title</wp:meta_value></wp:postmeta>
+<wp:postmeta><wp:meta_key>_bybet_seo_title</wp:meta_key><wp:meta_value><![CDATA[A &amp; B - BYBET]]></wp:meta_value></wp:postmeta>
+<wp:postmeta><wp:meta_key>_bybet_meta_description</wp:meta_key><wp:meta_value><![CDATA[Analysis &amp; prediction.]]></wp:meta_value></wp:postmeta>
+<wp:postmeta><wp:meta_key>_bybet_meta_description</wp:meta_key><wp:meta_value/></wp:postmeta>
+<excerpt:encoded><![CDATA[<p>Excerpt &amp; facts.</p>]]></excerpt:encoded>
+<content:encoded><![CDATA[<p><strong><br></strong><a href="https://sports.test/?a=1&amp;b=2#stats"><strong>Results &amp; stats</strong></a></p>
+<h2>FAQs</h2><p><strong>Q: Who won?</strong><br>A: See <strong><a href="/scores/" rel="NOFOLLOW.">scores</a></strong> for details.</p>
+<p><strong>Q: How?</strong> By one point. (<a href="//source.test/">source</a>)</p>]]></content:encoded></item>
+</channel></rss>
+XML;
+$custom = blog_wordpress_manifest($bybetXml)['blogs'][0];
+wxr_check($custom['title'] === 'Team A & B' && $custom['slug'] === 'team-a-b' && $custom['category'] === 'Sports & News'
+    && $custom['wordpressTags'] === ['Stats & Odds'], 'Decode CDATA ampersands in text fields');
+wxr_check($custom['seoTitle'] === 'A & B - BYBET' && $custom['excerpt'] === 'Analysis & prediction.', 'Prefer populated BYBET fields');
+wxr_check($custom['wordpressLink'] === 'https://sports.test/?a=1&b=2', 'Decode an entity in the original permalink');
+$customHtml = blog_render_markdown($custom['content']);
+wxr_check(str_contains($customHtml, 'href="https://sports.test/?a=1&amp;b=2#stats" target="_blank"><strong>Results &amp; stats</strong></a>'), 'Query and bold anchor after empty emphasis');
+wxr_check(str_contains($custom['content'], "Q: Who won?\nA: See **[scores](/scores/){nofollow}** for details.")
+    && str_contains($customHtml, 'href="/scores/"') && str_contains($customHtml, 'href="https://source.test/"'), 'Inline answers and FAQ links survive');
+$missingXml = str_replace(['A &amp; B - BYBET', 'Analysis &amp; prediction.'], ' ', $bybetXml);
+$fallback = blog_wordpress_manifest($missingXml)['blogs'][0];
+wxr_check($fallback['seoTitle'] === 'Rank title' && $fallback['excerpt'] === 'Excerpt & facts.', 'Blank and template values fall back independently');
+$plain = blog_wordpress_manifest(str_replace(['Rank title', '<p>Excerpt &amp; facts.</p>'], '', $missingXml))['blogs'][0];
+wxr_check($plain['seoTitle'] === $plain['title'] && str_starts_with($plain['excerpt'], 'Results & stats FAQs')
+    && $plain['wordpressSeo']['description'] === 'content', 'Fallback to decoded article text and title');
+wxr_check(blog_wordpress_link_url('javascript:alert(1)') === '' && blog_wordpress_link_url('/\invalid') === '', 'Reject unsafe link destinations');
+wxr_check(blog_wordpress_manifest(str_replace('test-article', str_repeat('a', 95) . '-more', $xml))['blogs'][0]['slug'] === str_repeat('a', 95), 'Stable slug at CMS limit');
 $html = blog_render_markdown($b['content']);
 wxr_check(str_contains($html, '<h2>Heading</h2>') && str_contains($html, '<strong>world</strong>') && str_contains($html, '<img src="https://example.com/image.jpg"'), 'Content renders as headings, emphasis, images');
 wxr_check(!str_contains($html, 'javascript:') && !str_contains($html, 'alert(1)') && !str_contains($html, 'wp:heading'), 'Unsafe and WordPress markup removed');

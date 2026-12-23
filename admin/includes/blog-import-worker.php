@@ -20,7 +20,10 @@ function blog_import_queue_failure(PDO $pdo, array $item, string $message): stri
     $stmt->execute([$status, $failed ? 'failed' : 'retry', mb_substr($message, 0, 500), $now,
         $failed ? 0 : $now + 15 * (2 ** ($attempt - 1)), $failed ? $now : null, $item['id'], $item['lock_token']]);
     if (!$stmt->rowCount()) throw new BlogImportLeaseLost();
-    if ($failed) blog_import_queue_finish($pdo, $item['batch_id']);
+    if ($failed) {
+        blog_import_log_failure($pdo, $item['batch_id'], (int) $item['position_no'], $item, $message);
+        blog_import_queue_finish($pdo, $item['batch_id']);
+    }
     return $status;
 }
 
@@ -28,7 +31,7 @@ function blog_import_queue_claim(PDO $pdo, int $concurrency = 1): ?array
 {
     return blog_import_write($pdo, static function () use ($pdo, $concurrency): ?array {
         $now = time();
-        $expired = $pdo->prepare('SELECT id,batch_id,attempts,lock_token FROM blog_import_items WHERE lease_until<=? LIMIT 16');
+        $expired = $pdo->prepare('SELECT id,batch_id,position_no,title,slug,attempts,lock_token FROM blog_import_items WHERE lease_until<=? LIMIT 16');
         $expired->execute([$now]);
         foreach ($expired->fetchAll(PDO::FETCH_ASSOC) as $row) {
             blog_import_queue_failure($pdo, $row, 'Worker lease expired.');
@@ -36,8 +39,8 @@ function blog_import_queue_claim(PDO $pdo, int $concurrency = 1): ?array
         $busy = (int) $pdo->query('SELECT COUNT(*) FROM blog_import_items WHERE lease_until IS NOT NULL')->fetchColumn();
         if ($busy >= max(1, min(8, $concurrency))) return null;
         // Also exclude the same source or slug being imported from another export.
-        $find = $pdo->prepare("SELECT i.* FROM blog_import_items i JOIN blog_import_batches b ON b.id=i.batch_id
-            WHERE b.status='running' AND i.status='queued' AND i.available_at<=?
+        $find = $pdo->prepare("SELECT i.*,b.update_source_hash FROM blog_import_items i JOIN blog_import_batches b ON b.id=i.batch_id
+            WHERE b.status IN ('running','updating') AND i.status='queued' AND i.available_at<=?
             AND NOT EXISTS (SELECT 1 FROM blog_import_items active WHERE active.lease_until IS NOT NULL
                 AND (active.slug=i.slug OR active.source_key=i.source_key))
             ORDER BY i.available_at,i.id LIMIT 1");
@@ -139,6 +142,36 @@ function blog_import_queue_complete(PDO $pdo, array $item, string $status, ?stri
     return $status;
 }
 
+// An update must never fall through to the normal importer's insert/upsert.
+// Prepare outside the write lock, then check the exact reviewed row again.
+function blog_import_queue_update_existing(PDO $pdo, array $item, array $record): string
+{
+    $post = blog_import_update_target(blog_import_update_lookup($pdo), $item['source_key'], $item['slug']);
+    $values = null;
+    if (blog_import_update_matches($post, $record)) {
+        $values = blog_import_update_values($record, $post);
+        if ($values['title'] === '' || trim($values['content']) === '' || strlen($values['content']) > 60000) {
+            throw new InvalidArgumentException('Invalid title or article content. Existing blog left unchanged.');
+        }
+    }
+    $status = blog_import_owned_write($pdo, $item, static function () use ($pdo, $item, $record, $values) {
+        $current = blog_import_update_target(blog_import_update_lookup($pdo, true), $item['source_key'], $item['slug']);
+        if (!$values || !blog_import_update_matches($current, $record)) {
+            return blog_import_queue_complete($pdo, $item, 'skipped', 'Blog changed or was removed after upload. Review a fresh update.');
+        }
+        if ($current['title'] !== $values['title'] || $current['seo_title'] !== $values['seoTitle']
+            || $current['excerpt'] !== $values['description'] || $current['content'] !== $values['content']) {
+            $pdo->prepare('UPDATE blog_posts SET title=?,seo_title=?,excerpt=?,content=?,updated_at=? WHERE id=?')
+                ->execute([$values['title'], $values['seoTitle'], $values['description'], $values['content'], time(), $current['id']]);
+        }
+        $pdo->prepare('UPDATE blog_import_items SET post_id=?,slug=? WHERE id=?')
+            ->execute([$current['id'], $current['slug'], $item['id']]);
+        return blog_import_queue_complete($pdo, $item, 'completed');
+    });
+    if ($status === 'completed') blog_clear_api_cache();
+    return $status;
+}
+
 function blog_import_queue_run_item(PDO $pdo, array $item, ?callable $localize = null): string
 {
     $localize ??= 'blog_import_localize_remote_image';
@@ -151,10 +184,13 @@ function blog_import_queue_run_item(PDO $pdo, array $item, ?callable $localize =
     $map = json_decode($data['image_map'], true, 32, JSON_THROW_ON_ERROR);
     unset($data);
     if (strlen($record['wordpressHtml']) > 1024 * 1024) throw new InvalidArgumentException('Post HTML exceeds 1 MB.');
+    if (!empty($item['update_source_hash']) || isset($record['updateId'])) {
+        return blog_import_queue_update_existing($pdo, $item, $record);
+    }
     $record['content'] = blog_wordpress_markdown($record['wordpressHtml'], $record['wordpressSite']);
     unset($record['wordpressHtml']);
     $failed = (int) $record['missingImages'];
-    $warning = $failed ? 'Image URL missing, invalid or over the per-post limit.' : null;
+    $warning = $failed ? "Missing or invalid image URLs, or images beyond the per-post limit ($failed)." : null;
     $postId = blog_import_owned_write($pdo, $item, static function () use ($pdo, $item, $record, $map, $failed, $warning) {
         $postId = blog_import_queue_save_post($pdo, $item, $record);
         if ($postId === null) {
@@ -162,6 +198,9 @@ function blog_import_queue_run_item(PDO $pdo, array $item, ?callable $localize =
         } elseif (!$item['images_total']) {
             blog_import_queue_complete($pdo, $item, 'completed');
         } else {
+            if ($warning !== null) {
+                blog_import_log_failure($pdo, $item['batch_id'], (int) $item['position_no'], $item, $warning, '');
+            }
             if ($item['post_id'] === null && $record['featuredImage'] !== '') {
                 // On retry, only replace the featured image if nobody changed it since the initial save.
                 $find = $pdo->prepare('SELECT featured_image FROM blog_posts WHERE id=?');
@@ -181,13 +220,17 @@ function blog_import_queue_run_item(PDO $pdo, array $item, ?callable $localize =
     foreach ($record['imageUrls'] as $index => $url) {
         if (isset($map[$url])) continue;
         // No open transaction, row lock, cursor or advisory lock during DNS / HTTP.
+        $imageError = null;
         try {
             $map[$url] = $localize($url);
         } catch (Throwable $error) {
             $failed++;
-            $warning = 'Image ' . ($index + 1) . ' — ' . mb_substr($error->getMessage(), 0, 300);
+            $imageError = $warning = 'Image ' . ($index + 1) . ' — ' . mb_substr($error->getMessage(), 0, 300);
         }
-        blog_import_owned_write($pdo, $item, static function () use ($pdo, $item, $map, $failed, $warning): void {
+        blog_import_owned_write($pdo, $item, static function () use ($pdo, $item, $map, $failed, $warning, $imageError, $url): void {
+            if ($imageError !== null) {
+                blog_import_log_failure($pdo, $item['batch_id'], (int) $item['position_no'], $item, $imageError, $url);
+            }
             $pdo->prepare('UPDATE blog_import_payloads SET image_map=? WHERE item_id=?')
                 ->execute([json_encode($map, JSON_THROW_ON_ERROR), $item['id']]);
             $pdo->prepare('UPDATE blog_import_items SET images_downloaded=?,images_failed=?,image_error=? WHERE id=?')

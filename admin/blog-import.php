@@ -19,7 +19,16 @@ try {
     if (isset($_POST['job_id']) && (!$id || !preg_match('/^[a-f0-9]{48}$/D', $id))) {
         throw new InvalidArgumentException('Invalid import batch.');
     }
-    if (isset($_POST['queue_action'])) {
+    if ($action === 'failures') {
+        $pdo = blog_import_status_pdo(false);
+        if (!$id || !$pdo) throw new InvalidArgumentException('Import is unavailable.');
+        $result = blog_import_failure_log($pdo, $owner, $id, request_positive_int('page', 1, 1, 1000000), request_string('kind', 8) ?? '');
+    } elseif ($action === 'review') {
+        $item = filter_var($_POST['item_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $pdo = blog_import_status_pdo();
+        if (!$id || !$item || !$pdo) throw new InvalidArgumentException('Invalid import item.');
+        $result = blog_import_queue_review($pdo, $owner, $id, $item);
+    } elseif (isset($_POST['queue_action'])) {
         $page = request_positive_int('page', 1, 1, 10000);
         if ($action === 'list') {
             $pdo = blog_import_status_pdo();
@@ -33,7 +42,7 @@ try {
             blog_import_queue_init($pdo);
             blog_import_queue_control($pdo, $owner, $id, $action, $item ?: null);
         }
-        $result = blog_import_queue_view($pdo, $owner, $id, $page);
+        $result = blog_import_queue_view($pdo, $owner, $id, $page, ($_POST['fallbacks_only'] ?? '') === '1');
     } elseif ($id) {
         // Only ZIP and JSON use the revision-based importer.
         $revision = filter_var($_POST['revision'] ?? null, FILTER_VALIDATE_INT);
@@ -48,7 +57,9 @@ try {
         $extension = strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
         if (!in_array($extension, ['zip', 'xml', 'json'], true)) throw new InvalidArgumentException('Select a blog export ZIP, WordPress XML, or JSON file.');
         @set_time_limit(60);
-        $result = blog_import_start(blogs_pdo(), $file['tmp_name'], $extension, $owner);
+        $mode = $_POST['import_mode'] ?? 'import';
+        if (!in_array($mode, ['import', 'update_existing'], true)) throw new InvalidArgumentException('Invalid blog import mode.');
+        $result = blog_import_start(blogs_pdo(), $file['tmp_name'], $extension, $owner, $mode === 'update_existing');
     }
     echo json_encode($result + ['csrfToken' => $csrf], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $error) {
