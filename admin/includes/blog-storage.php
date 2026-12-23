@@ -113,8 +113,47 @@ function blog_storage_sync_ownership(): void
         foreach ((glob($pattern) ?: []) as $path) {
             @chown($path, $uid);
             @chgrp($path, $gid);
+            if (str_ends_with($path, '.lock')) {
+                @chmod($path, 0664);
+            }
         }
     }
+}
+
+/**
+ * Open a lock file in storage safely across CLI (root) and web (www) users.
+ *
+ * @return resource|false
+ */
+function blog_storage_open_lock(string $filename)
+{
+    $safeName = ltrim(basename($filename), '.');
+    $lockPath = blog_storage_dir() . '/' . $safeName;
+    $lockExists = is_file($lockPath);
+    $handle = @fopen($lockPath, $lockExists ? 'r' : 'c');
+    if ($handle === false && $lockExists) {
+        $handle = @fopen($lockPath, 'c');
+    }
+    if ($handle !== false) {
+        if (!$lockExists) {
+            @chmod($lockPath, 0664);
+            blog_storage_sync_ownership();
+        }
+        return $handle;
+    }
+
+    $fallbackPath = rtrim(sys_get_temp_dir(), '/\\')
+        . '/bloggerist-' . substr(sha1(blog_storage_dir()), 0, 12) . '-' . $safeName;
+    $fallbackExists = is_file($fallbackPath);
+    $handle = @fopen($fallbackPath, $fallbackExists ? 'r' : 'c');
+    if ($handle === false && $fallbackExists) {
+        $handle = @fopen($fallbackPath, 'c');
+    }
+    if ($handle !== false && !$fallbackExists) {
+        @chmod($fallbackPath, 0664);
+    }
+
+    return $handle;
 }
 
 function blog_storage_is_corruption_error(Throwable $exception): bool

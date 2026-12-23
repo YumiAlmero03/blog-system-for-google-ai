@@ -14,7 +14,7 @@ $dir = sys_get_temp_dir().'/game-storage-'.bin2hex(random_bytes(6)); mkdir($dir,
 putenv('APP_STORAGE_DIR='.$dir); putenv('SITE_BASE_URL=https://example.test');
 require_once __DIR__.'/../includes/blog-storage.php';
 function storage_check(bool $ok, string $message): void { if (!$ok) throw new RuntimeException($message); }
-function storage_remove(string $path): void { foreach (scandir($path) as $name) { if ($name==='.' || $name==='..') continue; $file=$path.'/'.$name; is_dir($file) ? storage_remove($file) : unlink($file); } rmdir($path); }
+function storage_remove(string $path): void { foreach (scandir($path) as $name) { if ($name==='.' || $name==='..') continue; $file=$path.'/'.$name; if (is_dir($file)) { storage_remove($file); } else { @chmod($file, 0644); unlink($file); } } rmdir($path); }
 try {
     $legacy = new PDO('sqlite:'.blogs_db_path(), null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
     games_schema($legacy);
@@ -49,5 +49,15 @@ try {
     $output=stream_get_contents($pipes[1]); $errors=stream_get_contents($pipes[2]); fclose($pipes[1]); fclose($pipes[2]);
     storage_check(proc_close($process)===0 && $output==='enabled' && $errors==='','Second-process migration is idempotent');
     storage_check(count(glob($dir.'/blogs-before-games-*.sqlite'))===1,'Migration not repeated');
+    foreach ([0444, 0000] as $mode) {
+        chmod($dir . '/games-migration.lock', $mode);
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $output = stream_get_contents($pipes[1]);
+        $errors = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        storage_check(proc_close($process) === 0 && $output === 'enabled' && $errors === '', 'Bootstrap tolerates locked games-migration.lock mode ' . decoct($mode) . ': ' . $errors);
+    }
+    @unlink(rtrim(sys_get_temp_dir(), '/\\') . '/bloggerist-' . substr(sha1($dir), 0, 12) . '-games-migration.lock');
     echo "PASS: separate game database, full row preservation, relationships/indexes/sequences, backup, untouched blog data, and repeat bootstrap.\n";
 } finally { storage_remove($dir); }

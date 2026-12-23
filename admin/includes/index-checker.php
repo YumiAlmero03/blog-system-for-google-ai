@@ -229,7 +229,7 @@ function index_checker_run(PDO $pdo,array $config,?callable $fetch = null,?calla
     $fetch ??= static fn(string $url): array => index_checker_http($url);
     $inspect ??= static fn(string $url): array => index_checker_inspect($url,$config);
     $pause ??= static function (): void { usleep(1100000); };
-    $lock=fopen(blog_storage_dir().'/index-checker.lock','c');
+    $lock=blog_storage_open_lock('index-checker.lock');
     if (!$lock || !flock($lock,LOCK_EX | LOCK_NB)) { if ($lock) fclose($lock); return ['state'=>'Already running','processed'=>0]; }
     $processed=0; $runId=null;
     try {

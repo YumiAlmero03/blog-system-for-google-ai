@@ -276,7 +276,7 @@ function indexing_google_process_queue(PDO $pdo, ?callable $http = null, ?int $l
     if ($pdo->query("SELECT 1 FROM indexing_jobs WHERE name='google-indexing-cooldown' AND next_at>" . time())->fetchColumn()) {
         return 0;
     }
-    $lock = fopen(blog_storage_dir() . '/google-indexing-worker.lock', 'c');
+    $lock = blog_storage_open_lock('google-indexing-worker.lock');
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
         if ($lock) fclose($lock);
         return 0;

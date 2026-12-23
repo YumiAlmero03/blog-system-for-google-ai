@@ -12,8 +12,13 @@ function games_storage_attach(PDO $pdo): void
         games_schema($pdo);
         return;
     }
-    $lock = fopen(blog_storage_dir() . '/games-migration.lock', 'c');
-    if (!$lock || !flock($lock, LOCK_EX)) throw new RuntimeException('Game migration lock unavailable.');
+    $lock = blog_storage_open_lock('games-migration.lock');
+    if (!$lock || !flock($lock, LOCK_EX)) {
+        if (is_resource($lock)) {
+            fclose($lock);
+        }
+        throw new RuntimeException('Game migration lock unavailable.');
+    }
     try {
         $tables = ['game_providers','game_types','game_themes','games','game_theme_links','game_provider_settings','game_module_settings'];
         $legacy = $pdo->query("SELECT name,sql FROM main.sqlite_master WHERE type='table'")->fetchAll(PDO::FETCH_KEY_PAIR);

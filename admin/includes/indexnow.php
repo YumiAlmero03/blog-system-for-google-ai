@@ -130,7 +130,7 @@ function indexnow_process_queue(PDO $pdo,?callable $http=null): int
     indexing_schema($pdo);
     if (!indexnow_settings()['enabled']) return 0;
     if ($pdo->query("SELECT 1 FROM indexing_jobs WHERE name='indexnow-cooldown' AND next_at>".time())->fetchColumn()) return 0;
-    $lock=fopen(blog_storage_dir().'/indexnow-worker.lock','c');
+    $lock=blog_storage_open_lock('indexnow-worker.lock');
     if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) { if ($lock) fclose($lock); return 0; }
     try {
         $rows=$pdo->query('SELECT * FROM indexing_notifications WHERE next_at<='.time().' ORDER BY next_at,url LIMIT 10000')->fetchAll(PDO::FETCH_ASSOC);
