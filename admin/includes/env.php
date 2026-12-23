@@ -39,49 +39,6 @@ function site_root_path(): string
     return @realpath($installRoot) ?: $installRoot;
 }
 
-/**
- * Resolve a directory path from an environment variable.
- * Relative paths are resolved against the public site root (outside `bloggerist/`).
- */
-function resolve_site_relative_path(string $path): string
-{
-    $trimmed = rtrim(trim($path), '/\\');
-    if ($trimmed === '') {
-        return '';
-    }
-    if (!str_starts_with($trimmed, '/') && preg_match('/^[A-Za-z]:[\/\\\\]/', $trimmed) !== 1) {
-        $trimmed = rtrim(site_root_path(), '/\\') . '/' . ltrim($trimmed, '/\\');
-    }
-    $real = @realpath($trimmed);
-    return ($real !== false && is_dir($real)) ? $real : $trimmed;
-}
-
-/**
- * Directory where generated sitemap XML files (sitemap-blog.xml, sitemap-games-*.xml,
- * sitemap-index.xml, robots.txt) are written.
- *
- * Priority:
- *   1. Optional per-type override (e.g. BLOG_SITEMAP_OUTPUT_DIR / GAME_SITEMAP_OUTPUT_DIR)
- *   2. Unified SITEMAP_OUTPUT_DIR (e.g. a Nuxt `.output/public` directory)
- *   3. site_root_path()
- */
-function sitemap_output_dir(?string $specificEnvVar = null): string
-{
-    if ($specificEnvVar !== null && $specificEnvVar !== '') {
-        $specific = env_value($specificEnvVar);
-        if (is_string($specific) && trim($specific) !== '') {
-            return resolve_site_relative_path($specific);
-        }
-    }
-
-    $configured = env_value('SITEMAP_OUTPUT_DIR');
-    if (is_string($configured) && trim($configured) !== '') {
-        return resolve_site_relative_path($configured);
-    }
-
-    return site_root_path();
-}
-
 function load_env_file(string $path): void
 {
     if (!is_file($path) || !is_readable($path)) {

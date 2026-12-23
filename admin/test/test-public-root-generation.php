@@ -190,37 +190,6 @@ try {
     $nginx = pub_run_seo_generator('--nginx-config');
     pub_check(str_contains($nginx, '^/admin/.*\.(?:avif|css|') && !str_contains($nginx, 'bloggerist_upload') && !str_contains($nginx, '/bloggerist/'), 'Root installation uses root-level Nginx rules');
 
-    // 10. Unified SITEMAP_OUTPUT_DIR directs blog & game sitemaps (including auto-refresh) to a Nuxt .output/public folder without leaking lock files.
-    $nuxtOutput = $tmp . '/public/.output/public';
-    mkdir($nuxtOutput, 0700, true);
-    putenv('BLOG_SITEMAP_OUTPUT_DIR=');
-    putenv('GAME_SITEMAP_OUTPUT_DIR=');
-    putenv('SITEMAP_OUTPUT_DIR=.output/public');
-    pub_check(realpath(blog_sitemap_output_dir()) === realpath($nuxtOutput), 'Relative SITEMAP_OUTPUT_DIR resolves against public site root');
-
-    $nuxtPost = blog_normalize_existing([
-        'slug' => 'nuxt-output-post',
-        'title' => 'Nuxt Output Post',
-        'category' => 'Guides',
-        'excerpt' => 'Written to .output/public',
-        'content' => 'Body content',
-        'status' => 'published',
-    ]);
-    blogs_upsert($nuxtPost);
-    pub_check(is_file($nuxtOutput . '/sitemap-blog.xml') && str_contains((string) file_get_contents($nuxtOutput . '/sitemap-blog.xml'), 'nuxt-output-post'), 'Auto-refresh writes sitemap-blog.xml to SITEMAP_OUTPUT_DIR');
-    pub_check(is_file($nuxtOutput . '/sitemap-index.xml'), 'Auto-refresh writes sitemap-index.xml to SITEMAP_OUTPUT_DIR');
-    pub_check(!is_file($nuxtOutput . '/.blog-sitemap.lock'), 'Blog sitemap lock is kept out of SITEMAP_OUTPUT_DIR');
-
-    $gResNuxt = generate_game_sitemaps($gamesDb, sitemap_output_dir('GAME_SITEMAP_OUTPUT_DIR'));
-    pub_check($gResNuxt['eligible'] === 1 && is_file($nuxtOutput . '/sitemap-games-1.xml'), 'Game sitemaps write to SITEMAP_OUTPUT_DIR');
-    pub_check(!is_file($nuxtOutput . '/.game-sitemaps.lock'), 'Game sitemap lock is kept out of SITEMAP_OUTPUT_DIR');
-
-    $seoLogNuxt = pub_run_seo_generator();
-    pub_check(str_contains($seoLogNuxt, 'Blog sitemap directory: ' . realpath($nuxtOutput)), 'generate-seo-files.php honors SITEMAP_OUTPUT_DIR');
-
-    putenv('SITEMAP_OUTPUT_DIR=' . $nuxtOutput);
-    pub_check(realpath(sitemap_output_dir()) === realpath($nuxtOutput), 'Absolute SITEMAP_OUTPUT_DIR resolves directly');
-
     echo "PASS: {$checks} public root generation checks\n";
 } finally {
     pub_cleanup($tmp);

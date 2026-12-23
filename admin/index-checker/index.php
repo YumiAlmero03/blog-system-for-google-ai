@@ -62,9 +62,7 @@ $stmt->bindValue(count($params)+1,$size,PDO::PARAM_INT); $stmt->bindValue(count(
 $summary=$pdo->query('SELECT check_status,COUNT(*) FROM index_checks WHERE in_sitemap=1 GROUP BY check_status')->fetchAll(PDO::FETCH_KEY_PAIR);
 $sitemaps=$pdo->query('SELECT DISTINCT sitemap_url FROM index_checks ORDER BY sitemap_url')->fetchAll(PDO::FETCH_COLUMN);
 $sitemapIndexUrl = rtrim(seo_settings()['website_url'], '/') . '/sitemap-index.xml';
-$sitemapIndexPath = is_file(sitemap_output_dir() . '/sitemap-index.xml')
-    ? sitemap_output_dir() . '/sitemap-index.xml'
-    : site_root_path() . '/sitemap-index.xml';
+$sitemapIndexPath = site_root_path() . '/sitemap-index.xml';
 $publishedSitemaps = [];
 if (index_checker_url($sitemapIndexUrl) && is_file($sitemapIndexPath)) {
     $publishedSitemaps[] = $sitemapIndexUrl;

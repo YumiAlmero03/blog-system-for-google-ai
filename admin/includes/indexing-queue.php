@@ -88,9 +88,7 @@ function indexing_google_events(PDO $pdo): void
         if ($event['removed']) {
             $pdo->prepare('UPDATE index_checks SET in_sitemap=0,queued=0 WHERE url=?')->execute([$event['url']]);
         } else {
-            $blogSitemapPath = (is_file(blog_sitemap_output_dir() . '/sitemap-blog.xml') || is_file(site_root_path() . '/sitemap-blog.xml'))
-                ? '/sitemap-blog.xml'
-                : '/sitemap-blog.php';
+            $blogSitemapPath = is_file(site_root_path() . '/sitemap-blog.xml') ? '/sitemap-blog.xml' : '/sitemap-blog.php';
             $pdo->prepare('INSERT INTO index_checks(url,sitemap_url,content_type,queued,created_at,updated_at) VALUES(?,?,?,1,?,?) ON CONFLICT(url) DO UPDATE SET queued=1,in_sitemap=1,next_check_at=0,updated_at=excluded.updated_at')
                 ->execute([$event['url'],public_url($event['kind']==='blog'?$blogSitemapPath:'/sitemap-index.xml'),$event['kind'],time(),time()]);
         }
@@ -108,7 +106,7 @@ function indexing_google_sitemap_job(PDO $pdo): void
     $job=$pdo->query("SELECT * FROM indexing_jobs WHERE name='google-sitemap' AND next_at<=".time())->fetch(PDO::FETCH_ASSOC);
     if (!$job) return;
     try {
-        generate_game_sitemaps(games_db_path(), sitemap_output_dir('GAME_SITEMAP_OUTPUT_DIR'));
+        generate_game_sitemaps(games_db_path(),env_value('GAME_SITEMAP_OUTPUT_DIR') ?: site_root_path());
         $state=google_state(); $original=$state; $state['submission_pending']=true; google_write_state($state,$original);
         google_submit_pending_sitemap();
         $pdo->prepare('DELETE FROM indexing_jobs WHERE name=? AND version=?')->execute([$job['name'],$job['version']]);

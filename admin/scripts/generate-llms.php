@@ -237,32 +237,14 @@ function llms_main(): int
     try {
         $base=rtrim($options['base-url'] ?? env_value('SITE_BASE_URL') ?? site_base_url(),'/'); llms_origin($base);
         $root=site_root_path();
-        $sitemapRoot=sitemap_output_dir();
-        $sourceRoot=$root;
-        if (isset($options['sitemap'])) {
-            $source=$options['sitemap'];
-        } elseif (is_file($sitemapRoot.'/sitemap.xml')) {
-            $source=$sitemapRoot.'/sitemap.xml'; $sourceRoot=$sitemapRoot;
-        } elseif (is_file($sitemapRoot.'/sitemap-index.xml')) {
-            $source=$sitemapRoot.'/sitemap-index.xml'; $sourceRoot=$sitemapRoot;
-        } elseif (is_file($sitemapRoot.'/sitemap-blog.xml')) {
-            $source=$sitemapRoot.'/sitemap-blog.xml'; $sourceRoot=$sitemapRoot;
-        } elseif (is_file($root.'/sitemap.xml')) {
-            $source=$root.'/sitemap.xml';
-        } elseif (is_file($root.'/sitemap-index.xml')) {
-            $source=$root.'/sitemap-index.xml';
-        } elseif (is_file($root.'/sitemap-blog.xml')) {
-            $source=$root.'/sitemap-blog.xml';
-        } else {
-            $source=$base.'/sitemap.xml';
-        }
+        $source=$options['sitemap'] ?? (is_file($root.'/sitemap.xml') ? $root.'/sitemap.xml' : (is_file($root.'/sitemap-index.xml') ? $root.'/sitemap-index.xml' : (is_file($root.'/sitemap-blog.xml') ? $root.'/sitemap-blog.xml' : $base.'/sitemap.xml')));
         $output=$options['output'] ?? $root.'/llms.txt';
         if (!str_ends_with($output,'.txt')) throw new RuntimeException('Output must be a .txt file.');
         $max=filter_var($options['max-pages'] ?? 40,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100]]);
         if ($max===false) throw new RuntimeException('--max-pages must be between 1 and 100.');
         $endpoint=env_value('OPENROUTER_API_URL') ?: LLMS_DEFAULT_OPENROUTER_URL;
         $model=$options['model'] ?? env_value('LLMS_AI_MODEL') ?? env_value('OPENROUTER_MODEL') ?? LLMS_DEFAULT_OPENROUTER_MODEL;
-        llms_publish($output,static fn()=>llms_generate($source,$base,$endpoint,$model,$max,'llms_http','llms_http',preg_match('~^https?://~',$source)?null:$sourceRoot),isset($options['dry-run']));
+        llms_publish($output,static fn()=>llms_generate($source,$base,$endpoint,$model,$max,'llms_http','llms_http',preg_match('~^https?://~',$source)?null:$root),isset($options['dry-run']));
         return 0;
     } catch (Throwable $e) { fwrite(STDERR,'llms.txt unchanged: '.$e->getMessage()."\n"); return 1; }
 }

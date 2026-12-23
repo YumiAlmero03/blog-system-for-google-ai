@@ -21,7 +21,11 @@ function blog_sitemap_xml_escape(string $value): string
 
 function blog_sitemap_output_dir(): string
 {
-    return sitemap_output_dir('BLOG_SITEMAP_OUTPUT_DIR');
+    $configured = env_value('BLOG_SITEMAP_OUTPUT_DIR');
+    if (is_string($configured) && trim($configured) !== '') {
+        return rtrim(trim($configured), '/\\');
+    }
+    return site_root_path();
 }
 
 function blog_sitemap_load_xml(string $xml): DOMDocument
@@ -107,11 +111,7 @@ function generate_blog_sitemap(?string $output = null, ?PDO $pdo = null): array
 
     $realOutput = @realpath($output) ?: $output;
     $realSiteRoot = @realpath(site_root_path()) ?: site_root_path();
-    $configuredSitemapDir = env_value('BLOG_SITEMAP_OUTPUT_DIR') === null ? env_value('SITEMAP_OUTPUT_DIR') : null;
-    $realConfiguredSitemapDir = is_string($configuredSitemapDir) && trim($configuredSitemapDir) !== ''
-        ? (@realpath(sitemap_output_dir()) ?: sitemap_output_dir())
-        : null;
-    $lockPath = ($realOutput === $realSiteRoot || ($realConfiguredSitemapDir !== null && $realOutput === $realConfiguredSitemapDir))
+    $lockPath = $realOutput === $realSiteRoot
         ? app_root_path() . '/.blog-sitemap.lock'
         : $output . '/.blog-sitemap.lock';
 
@@ -246,7 +246,6 @@ function generate_blog_sitemap(?string $output = null, ?PDO $pdo = null): array
 function blog_sitemap_auto_refresh(?PDO $pdo = null): void
 {
     $explicitOutput = env_value('BLOG_SITEMAP_OUTPUT_DIR')
-        ?? env_value('SITEMAP_OUTPUT_DIR')
         ?? env_value('PUBLIC_ROOT_DIR')
         ?? env_value('SITE_ROOT_DIR');
 

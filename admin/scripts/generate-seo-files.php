@@ -170,12 +170,9 @@ if (isset($options['nginx-config'])) {
     exit(0);
 }
 
-$cliOutput = isset($options['output']) && is_string($options['output']) && trim($options['output']) !== ''
+$output = isset($options['output']) && is_string($options['output']) && trim($options['output']) !== ''
     ? rtrim(trim($options['output']), '/\\')
-    : null;
-$output = $cliOutput ?? site_root_path();
-$blogSitemapDir = $cliOutput ?? blog_sitemap_output_dir();
-$gameSitemapDir = $cliOutput ?? sitemap_output_dir('GAME_SITEMAP_OUTPUT_DIR');
+    : site_root_path();
 
 if (!is_dir($output)) {
     fwrite(STDERR, "Output directory does not exist: {$output}\n");
@@ -183,17 +180,11 @@ if (!is_dir($output)) {
 }
 
 echo "Public output directory: {$output}\n";
-if ($blogSitemapDir !== $output) {
-    echo "Blog sitemap directory: {$blogSitemapDir}\n";
-}
-if ($gameSitemapDir !== $output && $gameSitemapDir !== $blogSitemapDir) {
-    echo "Game sitemap directory: {$gameSitemapDir}\n";
-}
 $failed = false;
 
 // 1. Blog sitemap (+ sitemap-index.xml + robots.txt)
 try {
-    $blogResult = generate_blog_sitemap($blogSitemapDir);
+    $blogResult = generate_blog_sitemap($output);
     printf(
         "[1/4] Blog sitemap OK: %s/sitemap-blog.xml (%s post(s), %s URL(s))\n",
         $blogResult['output'],
@@ -215,7 +206,7 @@ if (isset($options['skip-games'])) {
     try {
         require_once $gameScript;
         blogs_pdo();
-        $gameResult = generate_game_sitemaps(games_db_path(), $gameSitemapDir);
+        $gameResult = generate_game_sitemaps(games_db_path(), $output);
         printf(
             "[2/4] Game sitemaps OK: %d chunk(s), %s eligible game(s) (%s PH-restricted excluded)\n",
             $gameResult['chunks'],
@@ -245,24 +236,13 @@ if (isset($options['skip-llms'])) {
             );
             llms_origin($base);
 
-            $sourceDir = $blogSitemapDir;
-            $source = is_file($blogSitemapDir . '/sitemap-index.xml')
-                ? $blogSitemapDir . '/sitemap-index.xml'
-                : (is_file($blogSitemapDir . '/sitemap.xml')
-                    ? $blogSitemapDir . '/sitemap.xml'
-                    : (is_file($blogSitemapDir . '/sitemap-blog.xml')
-                        ? $blogSitemapDir . '/sitemap-blog.xml'
-                        : null));
-            if ($source === null) {
-                $sourceDir = $output;
-                $source = is_file($output . '/sitemap-index.xml')
-                    ? $output . '/sitemap-index.xml'
-                    : (is_file($output . '/sitemap.xml')
-                        ? $output . '/sitemap.xml'
-                        : (is_file($output . '/sitemap-blog.xml')
-                            ? $output . '/sitemap-blog.xml'
-                            : $base . '/sitemap-index.xml'));
-            }
+            $source = is_file($output . '/sitemap-index.xml')
+                ? $output . '/sitemap-index.xml'
+                : (is_file($output . '/sitemap.xml')
+                    ? $output . '/sitemap.xml'
+                    : (is_file($output . '/sitemap-blog.xml')
+                        ? $output . '/sitemap-blog.xml'
+                        : $base . '/sitemap-index.xml'));
 
             $maxPages = filter_var($options['max-pages'] ?? 40, FILTER_VALIDATE_INT, [
                 'options' => ['min_range' => 1, 'max_range' => 100],
@@ -287,7 +267,7 @@ if (isset($options['skip-llms'])) {
                     $maxPages,
                     'llms_http',
                     'llms_http',
-                    preg_match('~^https?://~', $source) ? null : $sourceDir
+                    preg_match('~^https?://~', $source) ? null : $output
                 ),
                 false
             );
