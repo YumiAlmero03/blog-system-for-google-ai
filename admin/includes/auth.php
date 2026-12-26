@@ -184,7 +184,7 @@ function auth_mark_authenticated(array $user): void
     $_SESSION['login_time'] = $now;
     $_SESSION['last_activity'] = $now;
     $_SESSION['last_regeneration'] = $now;
-    csrf_rotate();
+    csrf_rotate(true);
     auth_issue_access_token();
     if (str_starts_with($user['id'],'editor:')) {
         $stmt = admin_users_pdo()->prepare('UPDATE admin_users SET last_login_at=? WHERE id=?');

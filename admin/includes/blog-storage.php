@@ -1710,6 +1710,7 @@ function blogs_upsert(array $blog, bool $manageTransaction = true): array
 function blogs_delete(string $id): bool
 {
     $post = blogs_find($id);
+    $deletedSlug = $post !== null ? normalize_slug((string) ($post['slug'] ?? $id)) : normalize_slug($id);
     require_once __DIR__ . '/indexing-queue.php';
     indexing_content_changed(blogs_pdo(), 'blog');
     if ($post !== null) {
@@ -1723,7 +1724,7 @@ function blogs_delete(string $id): bool
         blog_clear_api_cache();
         indexing_content_changed(blogs_pdo(), 'blog');
         require_once __DIR__ . '/blog-sitemap.php';
-        blog_sitemap_auto_refresh(blogs_pdo());
+        blog_sitemap_auto_refresh(blogs_pdo(), ['removedSlugs' => [$deletedSlug]]);
     }
 
     return $deleted;

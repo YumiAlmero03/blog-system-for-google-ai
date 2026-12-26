@@ -36,7 +36,10 @@
       } else if (!response.ok || !data.ok) {
         notice('Session renewal is temporarily unavailable. Retrying automatically.');
       } else {
-        config.dataset.csrf = data.csrfToken;
+        if (data.csrfToken) {
+          config.dataset.csrf = data.csrfToken;
+          document.querySelectorAll('input[name="csrf_token"]').forEach((input) => { input.value = data.csrfToken; });
+        }
         document.getElementById('admin-session-notice')?.remove();
       }
     } catch { notice('Could not reach the server to renew your session. Retrying automatically.'); }

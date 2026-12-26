@@ -16,10 +16,11 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../includes/blog-sitemap.php';
 
-$options = getopt('', ['output:', 'help']);
+$options = getopt('', ['output:', 'rebuild', 'help']);
 if (isset($options['help'])) {
     echo "Generate sitemap-blog.xml and update sitemap-index.xml at the public site root.\n";
-    echo "Usage: php admin/scripts/generate-blog-sitemap.php [--output=PATH]\n";
+    echo "Preserves existing URLs and <lastmod> dates and inserts only newly published blogs.\n";
+    echo "Usage: php admin/scripts/generate-blog-sitemap.php [--output=PATH] [--rebuild]\n";
     exit(0);
 }
 
@@ -27,11 +28,12 @@ try {
     $output = isset($options['output']) && is_string($options['output']) && trim($options['output']) !== ''
         ? trim($options['output'])
         : null;
-    $result = generate_blog_sitemap($output);
+    $result = generate_blog_sitemap($output, null, ['rebuild' => isset($options['rebuild'])]);
     printf(
-        "Blog sitemap generated in %s\nPublished posts: %s\nURLs written: %s\nsitemap-index.xml updated.\nrobots.txt verified.\n",
+        "Blog sitemap updated in %s\nExisting URLs preserved: %s\nNew blogs inserted: %s\nTotal URLs written: %s\nsitemap-index.xml updated.\nrobots.txt verified.\n",
         $result['output'],
-        number_format($result['posts']),
+        number_format($result['preserved'] ?? 0),
+        number_format($result['added'] ?? 0),
         number_format($result['urls'])
     );
 } catch (Throwable $error) {

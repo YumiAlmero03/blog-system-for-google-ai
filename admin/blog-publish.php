@@ -2321,11 +2321,21 @@ $writerOptions = writer_options();
         setClassName(notice, 'notice ' + type);
       }
 
-      function updateCsrf(value) {
+      const csrfSyncKey = adminBaseUrl + 'csrf-token';
+      function updateCsrf(value, broadcast = true) {
         if (!value) return;
         csrfToken = value;
-        document.getElementById('csrf-token').value = value;
+        const csrfInputEl = document.getElementById('csrf-token');
+        if (csrfInputEl) csrfInputEl.value = value;
+        if (broadcast) {
+          try { localStorage.setItem(csrfSyncKey, value); } catch (e) {}
+        }
       }
+      window.addEventListener('storage', (event) => {
+        if (event.key === csrfSyncKey && event.newValue) {
+          updateCsrf(event.newValue, false);
+        }
+      });
 
       const frontendBase = <?= json_encode(rtrim(trim((string) (env_value('FRONTEND_URL') ?? '')), '/')) ?>;
       function currentBlogPublicUrl() {
@@ -2426,6 +2436,7 @@ $writerOptions = writer_options();
       // Auto-save system
       let isDirty = false;
       let isSaving = false;
+      let activeAutoSavePromise = null;
       let autosaveTimer = null;
       let lastSavedAt = null;
       const autosaveStatusEl = document.getElementById('autosave-status');
@@ -2485,106 +2496,113 @@ $writerOptions = writer_options();
 
       async function performAutoSave() {
         if (isSaving || !isDirty) return;
+        const run = (async () => {
+          if (editorShell && editorShell.classList.contains('editor-mode-write')) {
+            syncMarkdownFromEditor();
+          }
+          updateWordCounter();
 
-        if (editorShell && editorShell.classList.contains('editor-mode-write')) {
-          syncMarkdownFromEditor();
-        }
-        updateWordCounter();
+          const titleVal = title ? title.value.trim() : '';
+          const contentVal = blogContent ? blogContent.value.trim() : '';
 
-        const titleVal = title ? title.value.trim() : '';
-        const contentVal = blogContent ? blogContent.value.trim() : '';
+          saveToLocalStorage();
 
-        saveToLocalStorage();
-
-        if (!titleVal) {
-          updateAutosaveIndicator('dirty', 'Draft saved in browser');
-          return;
-        }
-
-        isSaving = true;
-        updateAutosaveIndicator('saving', 'Saving...');
-
-        try {
-          const currentStatus = blogStatus ? blogStatus.value : (savedBlogStatus || 'draft');
-          if (currentStatus !== 'draft') ensurePublishDateValue(currentStatus);
-          if (currentStatus === 'scheduled' && (!publishedAtField || !publishedAtField.value || publishedAtField.value <= currentDateTimeInput())) {
-            updateAutosaveIndicator('dirty', 'Set a future schedule date to save');
+          if (!titleVal) {
+            updateAutosaveIndicator('dirty', 'Draft saved in browser');
             return;
           }
 
-          const data = new FormData(form);
-          const cleanSlug = slugify(data.get('slug') || titleVal);
-          data.set('slug', cleanSlug);
-          data.set('title', titleVal);
-          data.set('seo_title', data.get('seo_title') || (titleVal + ' | ' + websiteTitle));
-          data.set('status', currentStatus);
-          data.set('published_at', publishedAtField ? publishedAtField.value : '');
-          data.set('scheduled_at', currentStatus === 'scheduled' && publishedAtField ? publishedAtField.value : '');
-          data.set('countdown_enabled', countdownEnabledCheckbox && countdownEnabledCheckbox.checked ? '1' : '0');
-          data.set('countdown_target', countdownTargetField ? countdownTargetField.value : '');
-          data.set('countdown_title', countdownTitleField ? countdownTitleField.value : '');
-          data.set('countdown_end_text', countdownEndTextField ? countdownEndTextField.value : '');
-          data.set('focus_keyphrase', focusKeyphrase ? focusKeyphrase.value.trim() : '');
-          data.set('csrf_token', csrfToken);
-          data.set('autosave', '1');
+          isSaving = true;
+          updateAutosaveIndicator('saving', 'Saving...');
 
-          let excerptVal = data.get('excerpt') ? String(data.get('excerpt')).trim() : '';
-          if (!excerptVal) {
-            const plain = contentVal.replace(/[#*_`~\[\]\(\)>!-]/g, ' ').replace(/\s+/g, ' ').trim();
-            excerptVal = plain.slice(0, 150) || titleVal;
-            data.set('excerpt', excerptVal);
-          }
+          try {
+            const currentStatus = blogStatus ? blogStatus.value : (savedBlogStatus || 'draft');
+            if (currentStatus !== 'draft') ensurePublishDateValue(currentStatus);
+            if (currentStatus === 'scheduled' && (!publishedAtField || !publishedAtField.value || publishedAtField.value <= currentDateTimeInput())) {
+              updateAutosaveIndicator('dirty', 'Set a future schedule date to save');
+              return;
+            }
 
-          if (!data.get('category_id') && categoryField && categoryField.options.length) {
-            data.set('category_id', categoryField.options[0].value);
-          }
+            const data = new FormData(form);
+            const cleanSlug = slugify(data.get('slug') || titleVal);
+            data.set('slug', cleanSlug);
+            data.set('title', titleVal);
+            data.set('seo_title', data.get('seo_title') || (titleVal + ' | ' + websiteTitle));
+            data.set('status', currentStatus);
+            data.set('published_at', publishedAtField ? publishedAtField.value : '');
+            data.set('scheduled_at', currentStatus === 'scheduled' && publishedAtField ? publishedAtField.value : '');
+            data.set('countdown_enabled', countdownEnabledCheckbox && countdownEnabledCheckbox.checked ? '1' : '0');
+            data.set('countdown_target', countdownTargetField ? countdownTargetField.value : '');
+            data.set('countdown_title', countdownTitleField ? countdownTitleField.value : '');
+            data.set('countdown_end_text', countdownEndTextField ? countdownEndTextField.value : '');
+            data.set('focus_keyphrase', focusKeyphrase ? focusKeyphrase.value.trim() : '');
+            data.set('csrf_token', csrfToken);
+            data.set('autosave', '1');
 
-          if (!data.get('content') || !String(data.get('content')).trim()) {
-            data.set('content', contentVal || '\n');
-          }
+            let excerptVal = data.get('excerpt') ? String(data.get('excerpt')).trim() : '';
+            if (!excerptVal) {
+              const plain = contentVal.replace(/[#*_`~\[\]\(\)>!-]/g, ' ').replace(/\s+/g, ' ').trim();
+              excerptVal = plain.slice(0, 150) || titleVal;
+              data.set('excerpt', excerptVal);
+            }
 
-          const response = await fetch(adminBaseUrl + 'blog-save.php', {
-            method: 'POST',
-            headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
-            body: data
-          });
+            if (!data.get('category_id') && categoryField && categoryField.options.length) {
+              data.set('category_id', categoryField.options[0].value);
+            }
 
-          const result = await parseJsonResponse(response);
-          if (result && result.csrfToken) {
-            updateCsrf(result.csrfToken);
-          }
+            if (!data.get('content') || !String(data.get('content')).trim()) {
+              data.set('content', contentVal || '\n');
+            }
 
-          if (!response.ok || !result.ok) {
-            throw new Error((result.errors || [result.error || 'Autosave failed']).join(' '));
-          }
+            const response = await fetch(adminBaseUrl + 'blog-save.php', {
+              method: 'POST',
+              headers: { 'Accept': 'application/json', 'X-Requested-With': 'fetch' },
+              body: data
+            });
 
-          if (result.blog) {
-            savedBlogStatus = result.blog.status || currentStatus;
-            const savedId = result.blog.id || result.blog.slug || cleanSlug;
-            if (editingId && !editingId.value) {
-              editingId.value = savedId;
-              const newUrl = adminBaseUrl + 'blog-publish.php?id=' + encodeURIComponent(savedId);
-              if (window.history && window.history.replaceState) {
-                window.history.replaceState({ id: savedId }, '', newUrl);
+            const result = await parseJsonResponse(response);
+            if (result && result.csrfToken) {
+              updateCsrf(result.csrfToken);
+            }
+
+            if (!response.ok || !result.ok) {
+              throw new Error((result.errors || [result.error || 'Autosave failed']).join(' '));
+            }
+
+            if (result.blog) {
+              savedBlogStatus = result.blog.status || currentStatus;
+              const savedId = result.blog.id || result.blog.slug || cleanSlug;
+              if (editingId && !editingId.value) {
+                editingId.value = savedId;
+                const newUrl = adminBaseUrl + 'blog-publish.php?id=' + encodeURIComponent(savedId);
+                if (window.history && window.history.replaceState) {
+                  window.history.replaceState({ id: savedId }, '', newUrl);
+                }
               }
+              if (slug && result.blog.slug && !manualSlug) {
+                slug.value = result.blog.slug;
+                setText(slugPreview, result.blog.slug);
+              }
+              if (blogStatus) blogStatus.value = result.blog.status || currentStatus;
             }
-            if (slug && result.blog.slug && !manualSlug) {
-              slug.value = result.blog.slug;
-              setText(slugPreview, result.blog.slug);
-            }
-            if (blogStatus) blogStatus.value = result.blog.status || currentStatus;
-          }
 
-          isDirty = false;
-          lastSavedAt = new Date();
-          const timeStr = lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          updateAutosaveIndicator('saved', 'Saved at ' + timeStr);
-          clearLocalStorage();
-        } catch (err) {
-          console.warn('Autosave warning:', err);
-          updateAutosaveIndicator('error', 'Saved locally (server offline)');
+            isDirty = false;
+            lastSavedAt = new Date();
+            const timeStr = lastSavedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            updateAutosaveIndicator('saved', 'Saved at ' + timeStr);
+            clearLocalStorage();
+          } catch (err) {
+            console.warn('Autosave warning:', err);
+            updateAutosaveIndicator('error', 'Saved locally (server offline)');
+          } finally {
+            isSaving = false;
+          }
+        })();
+        activeAutoSavePromise = run;
+        try {
+          await run;
         } finally {
-          isSaving = false;
+          if (activeAutoSavePromise === run) activeAutoSavePromise = null;
         }
       }
 
@@ -5911,6 +5929,15 @@ $writerOptions = writer_options();
 
       on(form, 'submit', async (event) => {
         event.preventDefault();
+        if (autosaveTimer) {
+          clearTimeout(autosaveTimer);
+          autosaveTimer = null;
+        }
+        if (activeAutoSavePromise) {
+          try { await activeAutoSavePromise; } catch (e) {}
+        }
+        if (isSaving) return;
+        isSaving = true;
         if (editorShell.classList.contains('editor-mode-write')) {
           syncMarkdownFromEditor();
         }
@@ -5971,6 +5998,8 @@ $writerOptions = writer_options();
           if (publicWindow) publicWindow.close();
           updateAutosaveIndicator('error', 'Error saving');
           showNotice(error.message || 'Blog post could not be saved.', 'error');
+        } finally {
+          isSaving = false;
         }
       });
 

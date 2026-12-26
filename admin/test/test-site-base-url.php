@@ -34,6 +34,9 @@ try {
         base_check(public_html_absolute_urls('<img src="http://thechikin.chickenkiller.com/uploads/blogs/a.webp">') === '<img src="/uploads/blogs/a.webp">', 'Staging upload domain stripped to root-relative');
     }
     base_check(public_url('[insert_domain_here]/post', 'https://override.example') === 'https://override.example/post', 'Explicit base is honored');
+    putenv('SITE_BASE_URL="https://quoted.example/');
+    base_check(site_base_url() === 'https://quoted.example', 'Unmatched quote in SITE_BASE_URL is stripped');
+    base_check(public_url('/uploads/blogs/a.jpg') === 'https://quoted.example/uploads/blogs/a.jpg', 'Upload URL does not contain stray %22 quote');
     putenv('SITE_BASE_URL');
     unset($_ENV['SITE_BASE_URL'], $_SERVER['SITE_BASE_URL']);
     $_SERVER['HTTP_HOST'] = 'blog.2bet.br';

@@ -152,6 +152,57 @@ try {
     blogs_delete('outside-root-post');
     pub_check(!str_contains((string) file_get_contents($tmp . '/public/sitemap-blog.xml'), 'outside-root-post'), 'Deleted post removed from sitemap-blog.xml');
 
+    // 7b. Existing sitemap-blog.xml URLs and <lastmod> dates are preserved verbatim; new blogs are inserted without rewriting old lastmods.
+    $legacySitemap = <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://example.test/blogs/</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://example.test/blog/legacy-kept-url/</loc>
+    <lastmod>2024-05-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://example.test/blog/existing-db-post/</loc>
+    <lastmod>2025-01-15</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+</urlset>
+XML;
+    file_put_contents($tmp . '/public/sitemap-blog.xml', $legacySitemap . "\n");
+    $existingDbPost = blog_normalize_existing([
+        'slug' => 'existing-db-post',
+        'title' => 'Existing DB Post',
+        'category' => 'Guides',
+        'excerpt' => 'Already in sitemap',
+        'content' => 'Body',
+        'status' => 'published',
+    ]);
+    blogs_upsert($existingDbPost);
+    $brandNewPost = blog_normalize_existing([
+        'slug' => 'brand-new-post',
+        'title' => 'Brand New Post',
+        'category' => 'Guides',
+        'excerpt' => 'Fresh post',
+        'content' => 'Body',
+        'status' => 'published',
+    ]);
+    blogs_upsert($brandNewPost);
+    $mergedXml = (string) file_get_contents($tmp . '/public/sitemap-blog.xml');
+    pub_check(str_contains($mergedXml, '<loc>https://example.test/blog/legacy-kept-url/</loc>') && str_contains($mergedXml, '<lastmod>2024-05-10</lastmod>'), 'Old legacy URL and lastmod kept intact');
+    pub_check(str_contains($mergedXml, "<loc>https://example.test/blog/existing-db-post/</loc>\n    <lastmod>2025-01-15</lastmod>"), 'Existing DB post keeps its old lastmod instead of being overwritten');
+    pub_check(str_contains($mergedXml, '<loc>https://example.test/blog/brand-new-post/</loc>'), 'New blog post inserted into sitemap-blog.xml');
+    pub_check(strpos($mergedXml, 'brand-new-post') < strpos($mergedXml, 'legacy-kept-url'), 'New blog inserted at top after /blogs/ hub');
+    $secondRun = generate_blog_sitemap($tmp . '/public');
+    pub_check($secondRun['added'] === 0 && $secondRun['preserved'] === 3, 'Repeat run preserves all existing entries and adds 0 duplicates');
+    pub_check((string) file_get_contents($tmp . '/public/sitemap-blog.xml') === $mergedXml, 'Repeat run leaves sitemap-blog.xml byte-for-byte identical');
+
     // 8. The CLI creates missing Apache rules in the output directory and preserves custom rules on reruns.
     $htaccess = $tmp . '/public/.htaccess';
     $log = pub_run_seo_generator();

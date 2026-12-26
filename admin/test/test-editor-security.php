@@ -73,6 +73,13 @@ try {
     security_check($rejected,'Mass assignment rejected');
     $publicClaims=['aud'=>'blog-post-list','scope'=>'blog:read','iat'=>time(),'exp'=>time()+300];
     security_check(jwt_verify(jwt_sign($publicClaims),'blog-post-list')!==null,'Existing public JWT flow');
+    // CSRF rotation keeps recent same-session tokens valid for multi-tab / concurrent autosave, while rejecting invalid and pre-login tokens.
+    $tok1 = csrf_token();
+    csrf_rotate();
+    $tok2 = csrf_token();
+    security_check($tok1 !== $tok2 && csrf_validate($tok1) && csrf_validate($tok2) && !csrf_validate('forged-token'),'In-session CSRF rotation preserves recent tokens and rejects forged tokens');
+    csrf_rotate(true);
+    security_check(!csrf_validate($tok1) && !csrf_validate($tok2) && csrf_validate(csrf_token()),'Login CSRF reset invalidates prior tokens');
     auth_destroy_session();
     echo "PASS: admin/editor credentials, hashed passwords, JWT signature/expiry/scope/session rules, role capabilities, disabled/reset revocation, login limits/expiry, API limits, slot HTML and protected fields, public JWT compatibility.\n";
 } finally {

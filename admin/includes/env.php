@@ -72,11 +72,15 @@ function load_env_file(string $path): void
             continue;
         }
 
-        if ($value !== '' && (
-            ($value[0] === '"' && substr($value, -1) === '"')
-            || ($value[0] === "'" && substr($value, -1) === "'")
-        )) {
-            $value = substr($value, 1, -1);
+        if ($value !== '' && ($value[0] === '"' || $value[0] === "'")) {
+            $quote = $value[0];
+            $closePos = strpos($value, $quote, 1);
+            if ($closePos !== false) {
+                $afterClose = trim(substr($value, $closePos + 1));
+                if ($afterClose === '' || str_starts_with($afterClose, '#')) {
+                    $value = substr($value, 1, $closePos - 1);
+                }
+            }
         }
 
         if (env_value($name) !== null) {
@@ -143,8 +147,8 @@ function app_route_path(string $path): string
 function site_base_url(): string
 {
     $configured = env_value('SITE_BASE_URL');
-    if (is_string($configured) && trim($configured) !== '') {
-        return rtrim(trim($configured), '/');
+    if (is_string($configured) && trim($configured, " \t\n\r\0\x0B\"'") !== '') {
+        return rtrim(trim($configured, " \t\n\r\0\x0B\"'"), '/');
     }
 
     require_once __DIR__ . '/seo-settings.php';
