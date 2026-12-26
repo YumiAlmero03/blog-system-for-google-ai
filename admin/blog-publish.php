@@ -2442,9 +2442,10 @@ $writerOptions = writer_options();
       const autosaveStatusEl = document.getElementById('autosave-status');
       const autosaveMessageEl = document.getElementById('autosave-message');
 
-      function updateAutosaveIndicator(state, message) {
+      function updateAutosaveIndicator(state, message, tooltip = '') {
         if (!autosaveStatusEl) return;
         autosaveStatusEl.className = 'autosave-status is-' + state;
+        autosaveStatusEl.title = tooltip || message || 'Auto-save status';
         if (autosaveMessageEl) autosaveMessageEl.textContent = message;
       }
 
@@ -2491,7 +2492,7 @@ $writerOptions = writer_options();
         if (autosaveTimer) clearTimeout(autosaveTimer);
         autosaveTimer = setTimeout(() => {
           performAutoSave();
-        }, 2500);
+        }, 8000);
       }
 
       async function performAutoSave() {
@@ -2524,10 +2525,11 @@ $writerOptions = writer_options();
             }
 
             const data = new FormData(form);
-            const cleanSlug = slugify(data.get('slug') || titleVal);
+            const cleanSlug = slugify(data.get('slug') || titleVal).replace(/-+$/, '');
+            const rawSeoTitle = String(data.get('seo_title') || '').trim() || (titleVal + ' | ' + websiteTitle);
             data.set('slug', cleanSlug);
             data.set('title', titleVal);
-            data.set('seo_title', data.get('seo_title') || (titleVal + ' | ' + websiteTitle));
+            data.set('seo_title', rawSeoTitle.slice(0, 160).trim());
             data.set('status', currentStatus);
             data.set('published_at', publishedAtField ? publishedAtField.value : '');
             data.set('scheduled_at', currentStatus === 'scheduled' && publishedAtField ? publishedAtField.value : '');
@@ -2566,7 +2568,10 @@ $writerOptions = writer_options();
             }
 
             if (!response.ok || !result.ok) {
-              throw new Error((result.errors || [result.error || 'Autosave failed']).join(' '));
+              const serverErr = new Error((result.errors || [result.error || 'Autosave failed']).join(' '));
+              serverErr.serverError = true;
+              serverErr.status = response.status;
+              throw serverErr;
             }
 
             if (result.blog) {
@@ -2593,7 +2598,14 @@ $writerOptions = writer_options();
             clearLocalStorage();
           } catch (err) {
             console.warn('Autosave warning:', err);
-            updateAutosaveIndicator('error', 'Saved locally (server offline)');
+            const isNetworkOffline = !err?.serverError && (err instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false));
+            if (isNetworkOffline) {
+              updateAutosaveIndicator('error', 'Saved locally (server offline)', err?.message || 'Unable to reach server');
+            } else {
+              const detail = String(err?.message || 'Autosave failed').trim();
+              const shortDetail = detail.length > 48 ? detail.slice(0, 45) + '…' : detail;
+              updateAutosaveIndicator('error', 'Saved locally (' + shortDetail + ')', detail);
+            }
           } finally {
             isSaving = false;
           }
