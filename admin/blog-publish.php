@@ -1895,11 +1895,11 @@ $writerOptions = writer_options();
                   <label for="blog-writer">Writer</label>
 
                   <select id="blog-writer" name="writer_id" class="form-control">
-                    <option value="">Legacy author name</option>
+                    <option value=""><?= h(writer_fallback_label()) ?></option>
                     <?php foreach ($writerOptions as $writer): ?><option value="<?= h($writer['id']) ?>" <?= $writer['id'] === $defaultWriterId ? 'selected' : '' ?>><?= h($writer['name']) ?></option><?php endforeach; ?>
                   </select>
                   <label for="blog-author">Fallback author name</label>
-                  <input type="text" id="blog-author" name="author" class="form-control" value="<?= h(BLOG_DEFAULT_AUTHOR) ?>" maxlength="80">
+                  <input type="text" id="blog-author" name="author" class="form-control" value="<?= h(blog_default_author()) ?>" maxlength="80">
                 </div>
               </div>
               <div class="meta-box-fieldset">
@@ -1981,8 +1981,8 @@ $writerOptions = writer_options();
       const slotLaunchEmbedUrl = <?= json_encode(app_url('/api/slotlaunch-embed.php'), JSON_UNESCAPED_SLASHES) ?>;
       const initialEditId = <?= json_encode($initialEditId, JSON_UNESCAPED_SLASHES) ?>;
       const websiteTitle = <?= json_encode($websiteTitle, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
-      const siteBaseUrl = <?= json_encode((string) (env_value('SITE_BASE_URL') ?: ''), JSON_UNESCAPED_SLASHES) ?>;
-      const frontendBaseUrl = <?= json_encode((string) (env_value('FRONTEND_URL') ?: ''), JSON_UNESCAPED_SLASHES) ?>;
+      const siteBaseUrl = <?= json_encode((string) (site_base_url() ?: ''), JSON_UNESCAPED_SLASHES) ?>;
+      const frontendBaseUrl = <?= json_encode(trim((string) (env_value('FRONTEND_URL') ?: '')), JSON_UNESCAPED_SLASHES) ?>;
       const initialAllTags = <?= json_encode(blog_tags_all(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
       const form = document.getElementById('create-blog-form');
       const notice = document.getElementById('notice');
@@ -2610,6 +2610,18 @@ $writerOptions = writer_options();
         }
       }
 
+      function getInternalOwnHosts() {
+        if (window.BlogYoastAnalysis && typeof window.BlogYoastAnalysis.collectInternalHosts === 'function') {
+          return window.BlogYoastAnalysis.collectInternalHosts([window.location.origin, siteBaseUrl, frontendBaseUrl]);
+        }
+        const ownHosts = new Set([window.location.hostname.toLowerCase()]);
+        const configuredHost = linkHost(siteBaseUrl);
+        if (configuredHost) ownHosts.add(configuredHost);
+        const frontendHost = linkHost(frontendBaseUrl);
+        if (frontendHost) ownHosts.add(frontendHost);
+        return ownHosts;
+      }
+
       function classifyEditorLink(value) {
         const href = String(value || '').trim();
         if (!href || href === '#' || /^javascript:/i.test(href)) return '';
@@ -2624,12 +2636,7 @@ $writerOptions = writer_options();
         })();
         if (!resolved || !/^(https?:)$/.test(resolved.protocol)) return '';
 
-        const ownHosts = new Set([window.location.hostname.toLowerCase()]);
-        const configuredHost = linkHost(siteBaseUrl);
-        if (configuredHost) ownHosts.add(configuredHost);
-        const frontendHost = linkHost(frontendBaseUrl);
-        if (frontendHost) ownHosts.add(frontendHost);
-        return ownHosts.has(resolved.hostname.toLowerCase()) ? 'internal' : 'external';
+        return getInternalOwnHosts().has(resolved.hostname.toLowerCase()) ? 'internal' : 'external';
       }
 
       function countEditorLinks(markdown) {
@@ -2819,7 +2826,19 @@ $writerOptions = writer_options();
         const ContentAssessor = modules.yoast.ContentAssessor;
         if (!Paper || !SeoAssessor || !ContentAssessor || !modules.EnglishResearcher) return;
 
-        const paper = new Paper(fields.html, {
+        const normalizeOrigin = window.BlogYoastAnalysis && typeof window.BlogYoastAnalysis.normalizeOrigin === 'function'
+          ? window.BlogYoastAnalysis.normalizeOrigin
+          : (v => String(v || '').trim().replace(/\/+$/, ''));
+        const primaryOrigin = normalizeOrigin(frontendBaseUrl) || normalizeOrigin(siteBaseUrl) || window.location.origin;
+        const yoastHtml = window.BlogYoastAnalysis && typeof window.BlogYoastAnalysis.prepareYoastHtml === 'function'
+          ? window.BlogYoastAnalysis.prepareYoastHtml(fields.html, {
+              primaryOrigin,
+              internalHosts: getInternalOwnHosts(),
+              renderInline: (text) => renderInlineMarkdown(escapeHtml(text)),
+            })
+          : fields.html;
+
+        const paper = new Paper(yoastHtml, {
           keyword: fields.keyphrase,
           synonyms: fields.synonyms,
           description: fields.excerptText,
@@ -2829,7 +2848,7 @@ $writerOptions = writer_options();
           textTitle: fields.titleText,
           titleWidth: measureSeoTitleWidth(fields.titleText),
           locale: 'en_US',
-          permalink: (frontendBaseUrl ? frontendBaseUrl.replace(/\/+$/, '') : window.location.origin) + '/blog/' + (fields.slugText || 'blog-article') + '/',
+          permalink: primaryOrigin + '/blog/' + (fields.slugText || 'blog-article') + '/',
         });
         const researcher = new modules.EnglishResearcher(paper);
         const seoAssessor = new SeoAssessor(researcher);
@@ -2838,8 +2857,8 @@ $writerOptions = writer_options();
         seoAssessor.assess(paper);
         contentAssessor.assess(paper);
 
-        const yoastSeoChecks = normalizeYoastChecks(getYoastAssessorResults(seoAssessor), fields.html);
-        const yoastReadabilityChecks = normalizeYoastChecks(getYoastAssessorResults(contentAssessor), fields.html);
+        const yoastSeoChecks = normalizeYoastChecks(getYoastAssessorResults(seoAssessor), yoastHtml);
+        const yoastReadabilityChecks = normalizeYoastChecks(getYoastAssessorResults(contentAssessor), yoastHtml);
         const seoScore = getYoastOverallScore(seoAssessor);
         const readabilityScore = getYoastOverallScore(contentAssessor);
 
@@ -3218,7 +3237,7 @@ $writerOptions = writer_options();
           (_, alt, src, href, nofollow) => store(link(image(alt, src), href, nofollow)));
         html = html.replace(/!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)/gi,
           (_, alt, src) => store(image(alt, src)));
-        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s<>]+|\/(?!\/)[^)\s<>]*)\)(\{nofollow\})?/gi,
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s<>]+|\/(?!\/)[^)\s<>]*)(?:\s+(?:&quot;[^)]*&quot;|&#039;[^)]*&#039;))?\)(\{nofollow\})?/gi,
           (_, text, href, nofollow) => store(link(emphasis(text), href, nofollow)));
         return emphasis(html).replace(/<inline-(\d+)>/g, (_, index) => fragments[index]);
       }
@@ -5999,7 +6018,7 @@ $writerOptions = writer_options();
         updateCountdownVisibility();
         if (focusKeyphrase) focusKeyphrase.value = blog.focusKeyphrase || '';
         updateSaveState(blogStatus ? blogStatus.value : (blog.status || 'draft'));
-        if (authorField) authorField.value = blog.author || ' Editorial Team';
+        if (authorField) authorField.value = blog.author || <?= json_encode(blog_default_author(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
         const writerId = blog.writerId == null ? '' : String(blog.writerId);
         if (writerField) {
           if (writerId && !Array.from(writerField.options).some(option => option.value === writerId)) {

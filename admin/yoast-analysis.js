@@ -110,5 +110,85 @@
     }
     return found;
   }
-  window.BlogYoastAnalysis = { checks, results, checkState, ranges };
+  function normalizeOrigin(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
+      ? raw
+      : (raw.startsWith('//') ? 'https:' + raw : 'https://' + raw);
+    try {
+      const parsed = new URL(candidate);
+      return /^https?:$/i.test(parsed.protocol) && parsed.hostname ? parsed.origin : '';
+    } catch {
+      return '';
+    }
+  }
+  function addHostVariants(hosts, value) {
+    const origin = normalizeOrigin(value);
+    if (!origin) return;
+    try {
+      const host = new URL(origin).hostname.toLowerCase();
+      if (!host) return;
+      hosts.add(host);
+      const bare = host.replace(/^www\./, '');
+      if (bare && bare.includes('.')) {
+        hosts.add(bare);
+        hosts.add('www.' + bare);
+      }
+    } catch {}
+  }
+  function collectInternalHosts(values) {
+    const hosts = new Set();
+    for (const entry of (Array.isArray(values) ? values : [])) {
+      addHostVariants(hosts, entry);
+    }
+    return hosts;
+  }
+  function prepareYoastHtml(html, { primaryOrigin, internalHosts, renderInline } = {}) {
+    const baseOrigin = normalizeOrigin(primaryOrigin) || (typeof window !== 'undefined' ? window.location.origin : '');
+    const hosts = internalHosts instanceof Set ? new Set(internalHosts) : collectInternalHosts(internalHosts || []);
+    if (baseOrigin) addHostVariants(hosts, baseOrigin);
+
+    const template = document.createElement('template');
+    template.innerHTML = String(html || '');
+
+    template.content.querySelectorAll('.editor-faq-block').forEach(block => {
+      const section = document.createElement('section');
+      block.querySelectorAll('.editor-faq-item').forEach(item => {
+        const qEl = item.querySelector('.editor-faq-question');
+        const aEl = item.querySelector('.editor-faq-answer');
+        const q = (qEl ? (qEl.getAttribute('value') ?? qEl.textContent) : '').trim();
+        const a = (aEl ? (aEl.textContent || '') : '').trim();
+        if (q) {
+          const h3 = document.createElement('h3');
+          h3.textContent = q;
+          section.appendChild(h3);
+        }
+        if (a) {
+          const p = document.createElement('p');
+          if (typeof renderInline === 'function') p.innerHTML = renderInline(a);
+          else p.textContent = a;
+          section.appendChild(p);
+        }
+      });
+      block.replaceWith(section);
+    });
+
+    if (baseOrigin && hosts.size > 0) {
+      template.content.querySelectorAll('a[href]').forEach(anchor => {
+        const href = (anchor.getAttribute('href') || '').trim();
+        if (!href || href.startsWith('#') || /^(mailto|tel|javascript|data):/i.test(href)) return;
+        if (href.startsWith('/') && !href.startsWith('//')) return;
+        try {
+          const resolved = new URL(href.startsWith('//') ? 'https:' + href : href, baseOrigin);
+          if (/^https?:$/i.test(resolved.protocol) && hosts.has(resolved.hostname.toLowerCase())) {
+            anchor.setAttribute('href', baseOrigin + resolved.pathname + resolved.search + resolved.hash);
+          }
+        } catch {}
+      });
+    }
+
+    return template.innerHTML;
+  }
+  window.BlogYoastAnalysis = { checks, results, checkState, ranges, normalizeOrigin, collectInternalHosts, prepareYoastHtml };
 })();

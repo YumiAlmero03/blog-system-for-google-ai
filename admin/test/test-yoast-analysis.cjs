@@ -68,6 +68,22 @@ const longChecks=normalizeYoastChecks(getYoastAssessorResults(longAssessor),long
 const slCheck=longChecks.find(c=>c.id==='textSentenceLength');
 assert(slCheck && slCheck.passages.length===1,'position-based sentence length passages extracted');
 assert(window.BlogYoastAnalysis.ranges(longDoc,slCheck.passages).length===1,'curly quote passage highlighted in DOM');
+const testInternal=(html,frontendUrl,siteUrl)=>{
+  const primary=window.BlogYoastAnalysis.normalizeOrigin(frontendUrl)||window.BlogYoastAnalysis.normalizeOrigin(siteUrl)||window.location.origin;
+  const hosts=window.BlogYoastAnalysis.collectInternalHosts([window.location.origin,siteUrl,frontendUrl]);
+  const prepared=window.BlogYoastAnalysis.prepareYoastHtml(html,{primaryOrigin:primary,internalHosts:hosts,renderInline:s=>s.replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g,'<a href="$2">$1</a>')});
+  const p=new yoast.Paper(prepared,{keyword:'guide',locale:'en_US',permalink:primary+'/blog/test/'});
+  const r=new Researcher(p);
+  const s=new yoast.SeoAssessor(r);s.assess(p);
+  return {stats:r.getResearch('getLinkStatistics'),check:s.getValidResults().find(x=>x.getIdentifier()==='internalLinks')};
+};
+assert(testInternal('<p><a href="https://www.bybet.com/games/">Games</a></p>','https://bybet.com','https://admin.example.test').stats.internalTotal===1,'www link matches non-www FRONTEND_URL');
+assert(testInternal('<p><a href="https://bybet.com/games/">Games</a></p>','https://www.bybet.com','https://admin.example.test').stats.internalTotal===1,'non-www link matches www FRONTEND_URL');
+assert(testInternal('<p><a href="https://bybet.com/games/">Games</a></p>','bybet.com','https://admin.example.test').stats.internalTotal===1,'scheme-less FRONTEND_URL normalized');
+assert(testInternal('<p><a href="https://admin.example.test/blog/other/">Other</a></p>','https://bybet.com','https://admin.example.test').stats.internalTotal===1,'SITE_BASE_URL link treated as internal alongside FRONTEND_URL');
+assert(testInternal('<section class="editor-faq-block"><div class="editor-faq-item"><input class="editor-faq-question" value="How?"><textarea class="editor-faq-answer">See [our guide](https://bybet.com/guide).</textarea></div></section>','https://bybet.com','https://admin.example.test').stats.internalTotal===1,'FAQ internal links detected by Yoast');
+const extOnly=testInternal('<p><a href="https://google.com/">Google</a></p>','https://bybet.com','https://admin.example.test');
+assert(extOnly.stats.internalTotal===0 && extOnly.stats.externalTotal===1,'external links remain external');
 document.getElementById('result').textContent='PASS: '+n+' Yoast browser checks';
 } catch(error) {document.getElementById('result').textContent='FAIL: '+error.stack;}
 </script></body></html>`;

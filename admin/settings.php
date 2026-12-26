@@ -44,6 +44,9 @@ $updateOutput = '';
 $websiteTitle = blog_website_title();
 $chatAiName = chat_ai_name();
 $ignoredEngagementIps = blog_ignored_engagement_ips();
+$writerOptions = writer_options();
+$defaultWriterSetting = writer_fallback_id();
+$defaultAuthorName = blog_default_author();
 try {
     $repoStatus = repo_current_status(false);
 } catch (Throwable $exception) {
@@ -88,6 +91,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 $notice = 'Chat name could not be saved.';
                 $noticeType = 'error';
             }
+        }
+    } elseif ($action === 'save_default_author') {
+        require_admin();
+        $rawWriterId = settings_post_value('default_writer_id', 20);
+        $rawAuthorName = trim(strip_tags(settings_post_value('default_author', 80)));
+        if ($rawAuthorName === '') {
+            $rawAuthorName = BLOG_DEFAULT_AUTHOR;
+        }
+        try {
+            $validatedWriterId = $rawWriterId === '' ? null : writer_validate_id($rawWriterId, $defaultWriterSetting);
+            blog_setting_set('default_writer_id', $validatedWriterId !== null ? (string) $validatedWriterId : '', 20);
+            blog_setting_set('default_author', $rawAuthorName, 80);
+            blog_clear_api_cache();
+            $defaultWriterSetting = writer_fallback_id();
+            $defaultAuthorName = blog_default_author();
+            $notice = 'Default / fallback author saved.';
+            $noticeType = 'ok';
+            csrf_rotate();
+        } catch (InvalidArgumentException $exception) {
+            $notice = $exception->getMessage();
+            $noticeType = 'error';
+        } catch (Throwable $exception) {
+            error_log('Settings default author error: ' . $exception->getMessage());
+            $notice = 'Default / fallback author could not be saved.';
+            $noticeType = 'error';
         }
     } elseif ($action === 'save_website_title') {
         $websiteTitle = settings_post_value('website_title', 120);
@@ -389,6 +417,38 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             </div>
             <div class="actions">
               <button type="submit" name="action" value="save_website_title" class="btn btn-primary btn-sm">Save Website Title</button>
+            </div>
+          </form>
+
+          <form method="post" class="settings-card">
+            <?= csrf_input() ?>
+            <div class="form-row">
+              <label for="default-writer-id">Default / Fallback Writer</label>
+              <select id="default-writer-id" name="default_writer_id">
+                <option value="">None (use fallback author name only)</option>
+                <?php
+                $hasSelectedWriterOption = false;
+                foreach ($writerOptions as $writerOption):
+                  $isSelected = $defaultWriterSetting !== null && (int) $writerOption['id'] === $defaultWriterSetting;
+                  if ($isSelected) $hasSelectedWriterOption = true;
+                ?>
+                  <option value="<?= h($writerOption['id']) ?>" <?= $isSelected ? 'selected' : '' ?>><?= h($writerOption['name']) ?></option>
+                <?php endforeach; ?>
+                <?php if ($defaultWriterSetting !== null && !$hasSelectedWriterOption):
+                  $inactiveWriter = admin_user_find($defaultWriterSetting);
+                ?>
+                  <option value="<?= h($defaultWriterSetting) ?>" selected><?= h(is_array($inactiveWriter) ? writer_public_name($inactiveWriter) . ' (inactive)' : 'Writer #' . $defaultWriterSetting) ?></option>
+                <?php endif; ?>
+              </select>
+              <p style="font-size:0.82rem; color:var(--text-muted); margin:0;">Pre-selected for new posts and automatically used as the public author profile for legacy or imported posts that have no writer assigned ("Legacy author name"). <a href="<?= h(app_url('/admin/users.php')) ?>">Manage writers</a></p>
+            </div>
+            <div class="form-row">
+              <label for="default-author">Fallback / Legacy Author Name</label>
+              <input type="text" id="default-author" name="default_author" maxlength="80" value="<?= h($defaultAuthorName) ?>" placeholder="<?= h(BLOG_DEFAULT_AUTHOR) ?>">
+              <p style="font-size:0.82rem; color:var(--text-muted); margin:0;">Used as the default legacy/fallback author name when no writer profile is selected (defaults to <?= h(BLOG_DEFAULT_AUTHOR) ?> if left empty).</p>
+            </div>
+            <div class="actions">
+              <button type="submit" name="action" value="save_default_author" class="btn btn-primary btn-sm">Save Default Author</button>
             </div>
           </form>
 

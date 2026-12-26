@@ -567,7 +567,7 @@ function blog_normalize_existing(array $blog): ?array
         'title' => substr($title, 0, 160),
         'seoTitle' => normalize_seo_title($blog['seoTitle'] ?? ($blog['seo_title'] ?? $title)),
         'category' => normalize_blog_category_name($blog['category'] ?? null) ?? blog_default_category(),
-        'author' => isset($blog['author']) && is_string($blog['author']) && trim($blog['author']) !== '' ? substr(trim($blog['author']), 0, 80) : BLOG_DEFAULT_AUTHOR,
+        'author' => isset($blog['author']) && is_string($blog['author']) && trim($blog['author']) !== '' ? substr(trim($blog['author']), 0, 80) : blog_default_author(),
         'excerpt' => isset($blog['excerpt']) && is_string($blog['excerpt']) ? substr(trim($blog['excerpt']), 0, 360) : '',
         'content' => isset($blog['content']) && is_string($blog['content']) ? substr(trim($blog['content']), 0, 60000) : '',
         'featuredImage' => isset($blog['featuredImage']) && is_string($blog['featuredImage']) ? normalize_featured_image($blog['featuredImage']) : BLOG_DEFAULT_IMAGE,
@@ -841,6 +841,15 @@ function blog_website_title(): string
 {
     require_once __DIR__ . '/seo-settings.php';
     return seo_stored_settings()['website_title'] ?? BLOG_DEFAULT_SITE_TITLE;
+}
+
+function blog_default_author(): string
+{
+    try {
+        return blog_setting_get('default_author', BLOG_DEFAULT_AUTHOR);
+    } catch (Throwable) {
+        return BLOG_DEFAULT_AUTHOR;
+    }
 }
 
 function blog_ignored_engagement_ips(): string
@@ -1164,17 +1173,33 @@ function blog_like_term(string $value): string
 function blog_internal_site_hosts(): array
 {
     $siteHosts = [];
-    foreach ([env_value('FRONTEND_URL'), env_value('SITE_BASE_URL')] as $baseUrl) {
-        if (is_string($baseUrl) && trim($baseUrl) !== '') {
-            $host = parse_url(trim($baseUrl), PHP_URL_HOST);
-            if (is_string($host) && $host !== '') {
-                $siteHosts[strtolower($host)] = true;
-            }
+    $addHost = static function (?string $value) use (&$siteHosts): void {
+        if (!is_string($value) || trim($value) === '') {
+            return;
         }
-    }
+        $raw = trim($value);
+        $candidate = preg_match('#^[a-z][a-z0-9+.-]*://#i', $raw) === 1
+            ? $raw
+            : (str_starts_with($raw, '//') ? 'https:' . $raw : 'https://' . $raw);
+        $host = parse_url($candidate, PHP_URL_HOST);
+        if (!is_string($host) || $host === '') {
+            return;
+        }
+        $lower = strtolower($host);
+        $siteHosts[$lower] = true;
+        $bare = preg_replace('/^www\./', '', $lower) ?? $lower;
+        if ($bare !== '' && str_contains($bare, '.')) {
+            $siteHosts[$bare] = true;
+            $siteHosts['www.' . $bare] = true;
+        }
+    };
+
+    $addHost(env_value('FRONTEND_URL'));
+    $addHost(env_value('SITE_BASE_URL'));
+    $addHost(site_base_url());
     if (isset($_SERVER['HTTP_HOST']) && is_string($_SERVER['HTTP_HOST']) && $_SERVER['HTTP_HOST'] !== '') {
         $requestHost = preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST']) ?? $_SERVER['HTTP_HOST'];
-        $siteHosts[strtolower($requestHost)] = true;
+        $addHost($requestHost);
     }
     return $siteHosts;
 }
@@ -1753,7 +1778,7 @@ function blog_payload_from_post(): array
     $category = request_string('category', 50);
     $categoryId = request_string('category_id', 96);
     if (array_key_exists('category_id', $_POST)) $category = $categoryId !== null ? (blog_category_find($categoryId)['name'] ?? null) : null;
-    $author = request_string('author', 80) ?? BLOG_DEFAULT_AUTHOR;
+    $author = request_string('author', 80) ?? blog_default_author();
     $excerpt = request_string('excerpt', 360);
     $content = request_string('content', 60000);
     $featuredImage = request_string('featured_image', 180) ?? BLOG_DEFAULT_IMAGE;

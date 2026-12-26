@@ -78,6 +78,20 @@ try {
     writer_check(public_blog_find('writer-post')['writer']['name']==='Legacy author','Legacy fallback');
     $about = public_blog_payload(public_blog_find('writer-post'))['blog']['about_author'];
     writer_check($about===['name'=>'Legacy author','role_name'=>'','profile_image'=>'','bio'=>'','socials'=>[]],'About author without selected writer uses legacy fallback');
+    // Configurable default/fallback author name and fallback writer profile from Settings.
+    blog_setting_set('default_author', 'ByBet Editorial', 80);
+    writer_check(blog_default_author()==='ByBet Editorial','Configured fallback author name');
+    blogs_upsert(array_merge($base, ['id'=>'legacy-default-post','slug'=>'legacy-default-post','author'=>'','writerId'=>'']));
+    writer_check(public_blog_find('legacy-default-post')['writer']['name']==='ByBet Editorial','Empty author uses configured fallback name');
+    writer_check(public_blog_find('writer-post')['writer']['name']==='Legacy author','Custom per-post legacy author name preserved when no fallback writer is set');
+    blog_setting_set('default_writer_id', (string)$adminId, 20);
+    writer_check(writer_fallback_id()===$adminId && writer_default_id()===$adminId,'Configured fallback writer overrides default writer id');
+    writer_check(str_contains(writer_fallback_label(), 'Admin Writer'),'Fallback writer label reflects configured writer');
+    writer_check(public_blog_find('writer-post')['writer']['name']==='Admin Writer','Legacy/unassigned post uses configured fallback writer profile');
+    writer_check(public_blog_payload(public_blog_find('legacy-default-post'))['blog']['about_author']['name']==='Admin Writer','Public about_author uses configured fallback writer');
+    blog_setting_set('default_writer_id', '', 20);
+    blog_setting_set('default_author', BLOG_DEFAULT_AUTHOR, 80);
+    writer_check(writer_fallback_id()===null && public_blog_find('writer-post')['writer']['name']==='Legacy author','Clearing fallback writer restores legacy author fallback');
     writer_reject(fn()=>blogs_upsert($base+['writerId'=>999999]),InvalidArgumentException::class);
     writer_reject(fn()=>blogs_upsert($base+['writerId'=>['17']]),InvalidArgumentException::class);
     writer_reject(fn()=>admin_user_save(['id'=>$adminId,'role'=>'super_user']),DomainException::class);

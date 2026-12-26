@@ -479,7 +479,8 @@ function public_blog_payload(array $post): array
         }
         $contentHtml = str_replace($cdMatch[0], '', $contentHtml);
     }
-    $writer = $post['writer'] ?? ['name'=>$post['author'] ?: 'Editorial Team','role_name'=>'','profile_image'=>'','bio'=>'','socials'=>[]];
+    $defaultAuthor = function_exists('blog_default_author') ? blog_default_author() : 'Editorial Team';
+    $writer = $post['writer'] ?? ['name'=>$post['author'] ?: $defaultAuthor,'role_name'=>'','profile_image'=>'','bio'=>'','socials'=>[]];
     // Explicit public fields: never expose an entire database/admin record.
     return ['ok'=>true,'blog'=>[
         'id'=>$post['id'],

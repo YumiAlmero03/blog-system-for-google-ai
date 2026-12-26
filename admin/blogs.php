@@ -417,6 +417,7 @@ $blogCategoryOptions = blog_categories_all();
     </main>
   </div>
 
+  <script src="<?= h(app_url('/admin/yoast-analysis.js')) ?>"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       let csrfToken = document.getElementById('csrf-token').value;
@@ -443,6 +444,8 @@ $blogCategoryOptions = blog_categories_all();
       const yoastRatingCache = new Map();
       let quickEditId = '';
       const writerOptions = <?= json_encode(writer_options(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+      const defaultAuthorName = <?= json_encode(blog_default_author(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
+      const legacyWriterLabel = <?= json_encode(writer_fallback_label(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;
       const defaultCategory = <?= json_encode(blog_default_category(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
       const categoryOptions = <?= json_encode($blogCategoryOptions, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
       const tagOptions = <?= json_encode(blog_tags_all(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
@@ -543,7 +546,7 @@ $blogCategoryOptions = blog_categories_all();
 
       function writerOptionList(blog) {
         const current = blog.writerId == null ? '' : String(blog.writerId);
-        const options = [{id:'',name:'Legacy author name'}, ...writerOptions];
+        const options = [{id:'',name:legacyWriterLabel}, ...writerOptions];
         if (current && !options.some(option => String(option.id) === current)) options.push({id:current,name:blog.writer?.name || 'Assigned writer'});
         return options.map(option => `<option value="${escapeHtml(String(option.id))}" ${String(option.id) === current ? 'selected' : ''}>${escapeHtml(option.name)}</option>`).join('');
       }
@@ -626,9 +629,17 @@ $blogCategoryOptions = blog_categories_all();
         html = html.replace(/^## (.*)$/gim, '<h2>$1</h2>');
         html = html.replace(/^# (.*)$/gim, '<h1>$1</h1>');
         html = html.replace(/^&gt; (.*)$/gim, '<blockquote>$1</blockquote>');
-        html = html.replace(/\[!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, '<a href="$3"><img src="$2" alt="$1"></a>');
+        html = html.replace(/:::button\s*\n?([\s\S]*?)\n?:::/g, (_, content) => {
+          const urlMatch = content.match(/^\s*url\s*:\s*(https?:\/\/[^\s<>]+|\/(?!\/)[^\s<>]*)\s*$/im);
+          const labelMatch = content.match(/^\s*(?:label|text)\s*:\s*(.*?)\s*$/im);
+          const nofollowMatch = content.match(/^\s*nofollow\s*:\s*(1|true|yes|on)\s*$/im);
+          if (!urlMatch) return '';
+          const label = (labelMatch && labelMatch[1]) ? labelMatch[1] : 'Open Link';
+          return `<p><a href="${urlMatch[1]}"${nofollowMatch ? ' rel="nofollow"' : ''}>${label}</a></p>`;
+        });
+        html = html.replace(/\[!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, (_, alt, src, href, nofollow) => `<a href="${href}"${nofollow ? ' rel="nofollow"' : ''}><img src="${src}" alt="${alt}"></a>`);
         html = html.replace(/!\[([^\]]*)\]\((\/uploads\/blogs\/[a-zA-Z0-9._/-]+|https?:\/\/[^)\s<>]+)\)/g, '<img src="$2" alt="$1">');
-        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)(\{nofollow\})?/g, '<a href="$2">$1</a>');
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s<>]+|\/(?!\/)[^)\s<>]*)(?:\s+(?:&quot;[^)]*&quot;|&#039;[^)]*&#039;))?\)(\{nofollow\})?/gi, (_, text, href, nofollow) => `<a href="${href}"${nofollow ? ' rel="nofollow"' : ''}>${text}</a>`);
         html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
         html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -709,8 +720,19 @@ $blogCategoryOptions = blog_categories_all();
         const slugText = String(blog.slug || blog.id || '').trim();
         const excerptText = String(blog.excerpt || '').trim();
         const html = parseMarkdown(blog.content || '');
-        const frontendBaseUrl = <?= json_encode(rtrim(trim((string) (env_value('FRONTEND_URL') ?: '')), '/'), JSON_UNESCAPED_SLASHES) ?>;
-        const paper = new Paper(html, {
+        const frontendBaseUrl = <?= json_encode(trim((string) (env_value('FRONTEND_URL') ?: '')), JSON_UNESCAPED_SLASHES) ?>;
+        const siteBaseUrl = <?= json_encode((string) (site_base_url() ?: ''), JSON_UNESCAPED_SLASHES) ?>;
+        const normalizeOrigin = window.BlogYoastAnalysis && typeof window.BlogYoastAnalysis.normalizeOrigin === 'function'
+          ? window.BlogYoastAnalysis.normalizeOrigin
+          : (v => String(v || '').trim().replace(/\/+$/, ''));
+        const primaryOrigin = normalizeOrigin(frontendBaseUrl) || normalizeOrigin(siteBaseUrl) || window.location.origin;
+        const yoastHtml = window.BlogYoastAnalysis && typeof window.BlogYoastAnalysis.prepareYoastHtml === 'function'
+          ? window.BlogYoastAnalysis.prepareYoastHtml(html, {
+              primaryOrigin,
+              internalHosts: [window.location.origin, siteBaseUrl, frontendBaseUrl],
+            })
+          : html;
+        const paper = new Paper(yoastHtml, {
           keyword: keyphrase,
           synonyms: '',
           description: excerptText,
@@ -720,7 +742,7 @@ $blogCategoryOptions = blog_categories_all();
           textTitle: titleText,
           titleWidth: measureSeoTitleWidth(titleText),
           locale: 'en_US',
-          permalink: (frontendBaseUrl || window.location.origin) + '/blog/' + (slugText || 'blog-article') + '/',
+          permalink: primaryOrigin + '/blog/' + (slugText || 'blog-article') + '/',
         });
         const researcher = new EnglishResearcher(paper);
         const seoAssessor = new SeoAssessor(researcher);
@@ -860,7 +882,7 @@ $blogCategoryOptions = blog_categories_all();
                 <strong>${escapeHtml(blog.title)}</strong>
                 <small>Slug: <code style="color:var(--brand);">${escapeHtml(slug)}</code><br>${escapeHtml(blog.excerpt || '')}</small>
               </td>
-              <td>${escapeHtml(blog.writer?.name || blog.author || 'Editorial Team')}</td>
+              <td>${escapeHtml(blog.writer?.name || blog.author || defaultAuthorName)}</td>
               <td>${escapeHtml(category)}<div class="category-meta">${(blog.tags || []).map(t => `<span class="badge-tag">${escapeHtml(t.name)}</span>`).join(' ')}</div></td>
               <td><span class="blog-status-badge ${status}">${escapeHtml(status)}</span></td>
               <td class="blog-number-cell">${Number(blog.views || 0).toLocaleString()}</td>
@@ -1059,7 +1081,7 @@ $blogCategoryOptions = blog_categories_all();
         data.set('id', blog.id || blog.slug || id);
         data.set('slug', cleanSlug);
         data.set('seo_title', blog.seoTitle || blog.title || '');
-        data.set('author', blog.author || 'Editorial Team');
+        data.set('author', blog.author || defaultAuthorName);
         data.set('excerpt', blog.excerpt || '');
         data.set('content', blog.content || '');
         data.set('featured_image', blog.featuredImage || '/uploads/blogs/default-featured.svg');

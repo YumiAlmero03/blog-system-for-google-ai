@@ -1,9 +1,12 @@
 <?php
 declare(strict_types=1);
 
-function writer_public_name(array $user, string $fallback = 'Editorial Team'): string
+function writer_public_name(array $user, ?string $fallback = null): string
 {
-    return trim($user['written_name'] ?? '') ?: (trim($user['display_name'] ?? '') ?: ($fallback ?: 'Editorial Team'));
+    $defaultName = ($fallback !== null && trim($fallback) !== '')
+        ? trim($fallback)
+        : (function_exists('blog_default_author') ? blog_default_author() : 'Editorial Team');
+    return trim($user['written_name'] ?? '') ?: (trim($user['display_name'] ?? '') ?: $defaultName);
 }
 
 function writer_socials(PDO $pdo, int $id): array
@@ -59,8 +62,42 @@ function writer_profile_save(array $input): int
     return $id;
 }
 
+function writer_fallback_id(): ?int
+{
+    if (!function_exists('blog_setting_get')) {
+        return null;
+    }
+    try {
+        $raw = trim(blog_setting_get('default_writer_id', ''));
+    } catch (Throwable) {
+        return null;
+    }
+    $id = filter_var($raw, FILTER_VALIDATE_INT);
+    return ($id && $id > 0) ? (int) $id : null;
+}
+
+function writer_fallback_label(): string
+{
+    $fallbackId = writer_fallback_id();
+    if ($fallbackId !== null && function_exists('admin_user_find')) {
+        $profile = admin_user_find($fallbackId);
+        if (is_array($profile)) {
+            return 'Legacy / Fallback (' . writer_public_name($profile) . ')';
+        }
+    }
+    $defaultAuthor = function_exists('blog_default_author') ? blog_default_author() : 'Editorial Team';
+    return 'Legacy author name (' . $defaultAuthor . ')';
+}
+
 function writer_default_id(): ?int
 {
+    $fallbackId = writer_fallback_id();
+    if ($fallbackId !== null && function_exists('admin_user_find')) {
+        $row = admin_user_find($fallbackId);
+        if (is_array($row) && !empty($row['active']) && in_array($row['role'] ?? '', ['editor', 'admin', 'super_user'], true)) {
+            return $fallbackId;
+        }
+    }
     if (($_SESSION['user']['id'] ?? '') === 'admin:env') return (int)admin_environment_user()['id'];
     $id = $_SESSION['user']['account_id'] ?? null;
     if (!$id && str_starts_with((string)($_SESSION['user']['id'] ?? ''), 'editor:')) $id = (int)substr((string)$_SESSION['user']['id'],7);
@@ -85,7 +122,21 @@ function writer_options(): array
 
 function blogs_add_writers(PDO $pdo, array $posts, bool $detail = true): array
 {
+    $hasUnassigned = false;
+    foreach ($posts as $post) {
+        if (empty($post['writerId'])) {
+            $hasUnassigned = true;
+            break;
+        }
+    }
+    $fallbackWriterId = $hasUnassigned ? writer_fallback_id() : null;
+    $defaultAuthor = $hasUnassigned && function_exists('blog_default_author')
+        ? blog_default_author()
+        : (defined('BLOG_DEFAULT_AUTHOR') ? BLOG_DEFAULT_AUTHOR : 'Editorial Team');
     $ids = array_values(array_unique(array_filter(array_column($posts,'writerId'))));
+    if ($fallbackWriterId !== null && !in_array($fallbackWriterId, $ids, true)) {
+        $ids[] = $fallbackWriterId;
+    }
     $profiles = []; $socials = [];
     if ($ids) {
         $placeholders = implode(',',array_fill(0,count($ids),'?'));
@@ -101,9 +152,15 @@ function blogs_add_writers(PDO $pdo, array $posts, bool $detail = true): array
             }
         }
     }
+    $builtInDefault = defined('BLOG_DEFAULT_AUTHOR') ? BLOG_DEFAULT_AUTHOR : 'Editorial Team';
     foreach ($posts as &$post) {
-        $id = $post['writerId'] ?? 0; $profile = $profiles[$id] ?? [];
-        $post['writer'] = ['name'=>writer_public_name($profile,$post['author'] ?? 'Editorial Team'),'role_name'=>$profile['role_name'] ?? '', 'profile_image'=>writer_image_url($profile['profile_image'] ?? '')];
+        $id = !empty($post['writerId']) ? (int)$post['writerId'] : ($fallbackWriterId ?? 0);
+        $profile = $profiles[$id] ?? [];
+        $rawAuthor = trim((string)($post['author'] ?? ''));
+        $fallbackName = ($profile === [] && ($rawAuthor === '' || $rawAuthor === $builtInDefault))
+            ? $defaultAuthor
+            : ($rawAuthor !== '' ? $rawAuthor : $defaultAuthor);
+        $post['writer'] = ['name'=>writer_public_name($profile,$fallbackName),'role_name'=>$profile['role_name'] ?? '', 'profile_image'=>writer_image_url($profile['profile_image'] ?? '')];
         if ($detail) $post['writer'] += ['bio'=>$profile['bio'] ?? '', 'socials'=>$socials[$id] ?? []];
     }
     unset($post);

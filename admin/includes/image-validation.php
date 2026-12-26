@@ -124,21 +124,21 @@ function optimize_uploaded_image(string $source, string $destination, string $mi
 
     if ($mime === 'image/jpeg') {
         imageinterlace($image, true);
-        $saved = imagejpeg($image, $destination, $quality);
+        $saved = @imagejpeg($image, $destination, $quality);
     } elseif ($mime === 'image/png') {
         imagealphablending($image, false);
         imagesavealpha($image, true);
-        $saved = imagepng($image, $destination, 6);
+        $saved = @imagepng($image, $destination, 6);
     } elseif ($mime === 'image/webp' && function_exists('imagewebp')) {
         imagepalettetotruecolor($image);
         imagealphablending($image, true);
         imagesavealpha($image, true);
-        $saved = imagewebp($image, $destination, $quality);
+        $saved = @imagewebp($image, $destination, $quality);
     } elseif ($mime === 'image/avif' && function_exists('imageavif')) {
         imagepalettetotruecolor($image);
         imagealphablending($image, true);
         imagesavealpha($image, true);
-        $saved = imageavif($image, $destination, $quality);
+        $saved = @imageavif($image, $destination, $quality);
     } else {
         return @move_uploaded_file($source, $destination) || @copy($source, $destination);
     }

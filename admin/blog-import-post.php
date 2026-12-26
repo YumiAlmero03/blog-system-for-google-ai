@@ -163,7 +163,7 @@ try {
     // Author
     $author = trim((string) ($json['author'] ?? $json['brand'] ?? ''));
     if ($author === '') {
-        $author = BLOG_DEFAULT_AUTHOR;
+        $author = blog_default_author();
     }
 
     // Featured Image
